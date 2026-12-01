@@ -483,8 +483,8 @@ export function setMaskHidden(v) { maskHidden = v; }
 //  4. 直し方は、先行している方を止めて待つだけ（1 秒以内のずれ）。それ以上のときだけシークし、
 //     シークした後は両方が再生できる状態になるのを待ってから一緒に再生する
 //  5. 続けて直した場合は間隔を倍々に空ける（直らない環境で何度も止めない）
-const _RS_TOL = 0.05;        // この秒数までのずれは許容
-const _RS_TOL_TIGHT = 0.02;  // タブから戻った直後の 1 回だけ使う、厳しい許容（1 コマ程度）
+const _RS_TOL = 0.03;        // この秒数までのずれは許容
+const _RS_TOL_TIGHT = 0.02;  // タブから戻った直後だけ使う、厳しい許容（1 コマ程度）
 const _RS_BIG = 0.25;        // これ以上のずれは、続けて確認せずすぐ直す
 const _RS_MIN_GAP = 1500;    // リシンクどうしの最短間隔（ms）。直した直後にまた必要になるたびに倍にする
 const _RS_MAX_GAP = 12000;
@@ -502,7 +502,7 @@ let _resyncGen = 0;
 let _rsGap = _RS_MIN_GAP;
 let _rsLastAt = 0;
 let _rsBad = 0;
-let _rsTight = false;
+let _rsTight = 0; // タブから戻った直後に、厳しい許容で確認する残り回数
 let _lastWaitAt = 0;
 let _stallHold = false;
 let _stallIdx = 0;
@@ -574,6 +574,16 @@ function _waitPlayable(timeout) {
     }, 50);
   });
 }
+// 背景と前景の再生位置のずれ（秒。前景が進んでいれば正）。短い間に 5 回測った中央値
+async function _medianDiff(o1, o2) {
+  const xs = [];
+  for (let i = 0; i < 5; i++) {
+    xs.push(vid[1].currentTime - (vid[0].currentTime - o1 + o2));
+    if (i < 4) await new Promise(res => setTimeout(res, 20));
+  }
+  xs.sort((a, b) => a - b);
+  return xs[2];
+}
 export async function _doResync() {
   const _gen = ++_resyncGen;
   if (!state.playing || _compositeSeekPending) return;
@@ -592,14 +602,17 @@ export async function _doResync() {
   }
 
   const [o1, o2] = _getOffsets();
-  const diff = vid[1].currentTime - (vid[0].currentTime - o1 + o2);
+  // currentTime は 20ms 刻みで揺れるので、短い間に何回か測った中央値で判断する
+  const diff = await _medianDiff(o1, o2);
+  if (_gen !== _resyncGen) return;
 
-  // タブから戻った直後の最初の 1 回だけは、1 コマ程度のずれも直す（続けて確認せず、間隔も気にしない）
-  const tight = _rsTight;
-  _rsTight = false;
+  // タブから戻った直後は、1 コマ程度のずれも直す（続けて確認せず、間隔も気にしない）。揃うまで数回まで繰り返す
+  const tight = _rsTight > 0;
+  if (tight) _rsTight--;
 
   if (Math.abs(diff) <= (tight ? _RS_TOL_TIGHT : _RS_TOL)) {
     _rsBad = 0;
+    _rsTight = 0;
     if (now - _rsLastAt > _RS_QUIET) _rsGap = _RS_MIN_GAP;
     // playbackRate が残っていた場合に備えてリセット
     [0, 1].forEach(i => { vid[i].playbackRate = 1.0; });
@@ -618,14 +631,15 @@ export async function _doResync() {
     return;
   }
   _rsBad = 0;
-  _rsGap = Math.min(_RS_MAX_GAP, _rsGap * 2);
+  if (!tight) _rsGap = Math.min(_RS_MAX_GAP, _rsGap * 2);
   _rsLastAt = now;
 
-  // 先行している方を、ずれの分だけ止めて待つ（シークしないので、デコードをやり直さず軽い）
+  // 先行している方を、ずれの分だけ止めて待つ（シークしないので、デコードをやり直さず軽い）。
+  // 再開は止めた分より少し遅れる傾向があるので、10ms 短めに待つ
   if (Math.abs(diff) <= _RS_NUDGE_MAX) {
     const lead = diff > 0 ? 1 : 0;
     vid[lead].pause();
-    await new Promise(res => setTimeout(res, Math.abs(diff) * 1000));
+    await new Promise(res => setTimeout(res, Math.max(10, Math.abs(diff) * 1000 - 10)));
     if (state.playing) vid[lead].play().catch(() => {});
     if (_gen !== _resyncGen) return;
     _lastWaitAt = performance.now();
@@ -699,9 +713,10 @@ export async function resumeAfterHidden() {
       vid[i].play().catch(() => {});
     }
   });
-  _rsTight = true;
-  _lastWaitAt = performance.now();
-  _scheduleResync(_RS_SETTLE);
+  _rsTight = 3;
+  // 再生の立ち上がりで前景が遅れやすいので、最初の確認は早めにする（0.6 秒後）
+  _lastWaitAt = performance.now() - (_RS_SETTLE - 600);
+  _scheduleResync(600);
 }
 window.addEventListener('focus', () => {
   if (state.playing) _scheduleResync(80);
