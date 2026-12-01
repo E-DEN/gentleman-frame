@@ -627,6 +627,12 @@
         <input type="range" id="filterFps" min="0" max="120" value="0" step="1">
         <input type="text" class="ctrl-val" id="filterFpsVal" value="0" spellcheck="false" autocomplete="off">
       </div>
+      <!-- 解像度の上限（この端末の設定。プリセットには含めない）。背景の大きさが処理全体の大きさになる。右端 = 元の解像度で、それより大きい値は選べない -->
+      <div class="ctrl-row" id="bufCapRow">
+        <label data-i18n="buf-cap" data-i18n-title="buf-cap-title" title="内部の処理解像度の上限（短辺）。右端 = 元の解像度">解像度</label>
+        <input type="range" id="bufCap" min="0" max="1" value="1" step="1" disabled>
+        <input type="text" class="ctrl-val" id="bufCapVal" value="–" readonly spellcheck="false" autocomplete="off">
+      </div>
     </div><!-- /filterCard -->
 
     <div class="panel-sep"></div>

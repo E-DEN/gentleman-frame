@@ -8,7 +8,7 @@ import {
   _currentHandle, _loadedFileName, _loadedPageUrl, _loadedSrcUrl,
   _maskBorderFadeStart, _fgFadeStart,
   _IDB,
-  setCanvasAspectRatio,
+  setCanvasAspectRatio, setNativeSize,
   _isDraggingPreset,
   syncMaskDropOverlay,
   setMaskBorderFadeStart, setFgFadeStart,
@@ -27,6 +27,7 @@ const _loadSlotGen = [0, 0];
 // rainOverlay（WebGL）は _syncAllBuffers の対象外のため、
 // 解像度変更後に雨が有効なら再起動してサイズを同期する。
 function _setAR(w, h) {
+  setNativeSize(w, h);
   setCanvasAspectRatio(w, h);
   if (parseInt(elFilterRain.value, 10) > 0) _startRainOverlay();
 }

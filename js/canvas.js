@@ -209,11 +209,37 @@ export function _applyMaskFromPm(pm, cw, ch) {
   return true;
 }
 
+// 処理解像度の上限（短辺のピクセル数。0 = 元の解像度のまま）。GPU が足りないとき（ゲームと同時に使うときなど）に下げる。
+// 下限は 720。保存はこの端末のブラウザ（localStorage）。プリセットには含めない
+const _BUF_CAP_KEY = 'gf-buf-cap';
+const BUF_CAP_MIN = 720;
+const _normCap = v => (v > 0 ? Math.max(BUF_CAP_MIN, Math.round(v)) : 0);
+export let _bufCap = _normCap(parseInt(localStorage.getItem(_BUF_CAP_KEY) || '0', 10) || 0);
+let _nativeW = 0, _nativeH = 0; // 読み込んだ背景の元の大きさ（上限を変えたとき、同じ元の大きさから計算し直す）
+export function setNativeSize(w, h) {
+  _nativeW = w; _nativeH = h;
+  document.dispatchEvent(new Event('gf-native-size'));
+}
+// 元の解像度の短辺（動画・画像を読み込むまでは 0）
+export function getSourceShortSide() { return _nativeW && _nativeH ? Math.min(_nativeW, _nativeH) : 0; }
+export function setBufCap(v) {
+  _bufCap = _normCap(v);
+  try { localStorage.setItem(_BUF_CAP_KEY, String(_bufCap)); } catch {}
+  setCanvasAspectRatio(_nativeW || canvas.width, _nativeH || canvas.height);
+}
+
 export function setCanvasAspectRatio(w, h) {
   if (!w || !h) return;
   const prevAR = _canvasAR;
   _canvasAR = w / h;
   canvasWrap.style.setProperty('--ar', `${w}/${h}`);
+
+  // 上限があれば、縦横比はそのままで短辺を上限に縮める（上限より小さい映像は大きくしない）
+  if (_bufCap > 0) {
+    const s = Math.min(1, _bufCap / Math.min(w, h));
+    w = Math.max(2, Math.round(w * s));
+    h = Math.max(2, Math.round(h * s));
+  }
 
   const arChangedBig = _canvasInitialized && Math.abs(prevAR - _canvasAR) / Math.max(prevAR, _canvasAR) > 0.1;
 
@@ -457,6 +483,7 @@ export function setMaskHidden(v) { maskHidden = v; }
 //     シークした後は両方が再生できる状態になるのを待ってから一緒に再生する
 //  5. 続けて直した場合は間隔を倍々に空ける（直らない環境で何度も止めない）
 const _RS_TOL = 0.05;        // この秒数までのずれは許容
+const _RS_TOL_TIGHT = 0.02;  // タブから戻った直後の 1 回だけ使う、厳しい許容（1 コマ程度）
 const _RS_BIG = 0.25;        // これ以上のずれは、続けて確認せずすぐ直す
 const _RS_MIN_GAP = 1500;    // リシンクどうしの最短間隔（ms）。直した直後にまた必要になるたびに倍にする
 const _RS_MAX_GAP = 12000;
@@ -474,6 +501,7 @@ let _resyncGen = 0;
 let _rsGap = _RS_MIN_GAP;
 let _rsLastAt = 0;
 let _rsBad = 0;
+let _rsTight = false;
 let _lastWaitAt = 0;
 let _stallHold = false;
 let _stallIdx = 0;
@@ -565,7 +593,11 @@ export async function _doResync() {
   const [o1, o2] = _getOffsets();
   const diff = vid[1].currentTime - (vid[0].currentTime - o1 + o2);
 
-  if (Math.abs(diff) <= _RS_TOL) {
+  // タブから戻った直後の最初の 1 回だけは、1 コマ程度のずれも直す（続けて確認せず、間隔も気にしない）
+  const tight = _rsTight;
+  _rsTight = false;
+
+  if (Math.abs(diff) <= (tight ? _RS_TOL_TIGHT : _RS_TOL)) {
     _rsBad = 0;
     if (now - _rsLastAt > _RS_QUIET) _rsGap = _RS_MIN_GAP;
     // playbackRate が残っていた場合に備えてリセット
@@ -574,13 +606,13 @@ export async function _doResync() {
     return;
   }
   // 小さなずれは、続けて 2 回確認してから直す（一過性のずれでシークしない）
-  if (Math.abs(diff) < _RS_BIG && ++_rsBad < 2) {
+  if (!tight && Math.abs(diff) < _RS_BIG && ++_rsBad < 2) {
     _resyncTimer = setTimeout(_doResync, 300);
     return;
   }
   // 直した直後にまた必要になる場合は、間隔を空ける
   const wait = _rsLastAt + _rsGap - now;
-  if (wait > 0) {
+  if (!tight && wait > 0) {
     _resyncTimer = setTimeout(_doResync, Math.max(300, wait));
     return;
   }
@@ -635,10 +667,41 @@ export async function _doResync() {
   _resyncTimer = setTimeout(_doResync, _RS_SETTLE);
 }
 
-// バックグラウンド復帰時に即座再同期（動画が進んでいる場合のみ。復帰後のズレが大きいことがあるため）
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.playing) _scheduleResync(80);
-});
+// タブから戻ったとき（動画をタブの非表示で止めていたとき）の再開。
+// 止めている間に 2 本の位置が 1 コマ程度ずれていることがあるので、止めたまま前景を背景に合わせてから、
+// 両方が再生できる状態になるのを待って同時に再生する。背景は動かさないので、位置が飛ばない
+let _resumeGen = 0;
+export async function resumeAfterHidden() {
+  if (!state.playing || document.hidden) return;
+  _cancelResync();
+  _playDelayTimers.forEach(t => clearTimeout(t));
+  _playDelayTimers.length = 0;
+  const gen = ++_resumeGen;
+  setCompositeLastRaf(null);
+  setCompositeSeekPending(true);
+  const [o1, o2] = _getOffsets();
+  vid.forEach((v, i) => { if (loaded[i] && mediaType[i] === 'video') v.pause(); });
+  if (_bothVideos()) {
+    const t1 = Math.max(0, Math.min(vid[1].duration || 0, vid[0].currentTime - o1 + o2));
+    if (Math.abs(vid[1].currentTime - t1) >= 0.003) vid[1].currentTime = t1;
+    await _waitPlayable(_RS_READY_TIMEOUT);
+  }
+  if (gen !== _resumeGen) return; // さらに新しい再開が始まった
+  setCompositeSeekPending(false);
+  if (!state.playing || document.hidden) return;
+  const T = loaded[0] && mediaType[0] === 'video' ? vid[0].currentTime - o1 : _compositeT;
+  [o1, o2].forEach((o, i) => {
+    if (!loaded[i] || mediaType[i] !== 'video') return;
+    if (T + o < 0) {
+      _playDelayTimers.push(setTimeout(() => { if (state.playing) vid[i].play().catch(() => {}); }, -(T + o) * 1000));
+    } else {
+      vid[i].play().catch(() => {});
+    }
+  });
+  _rsTight = true;
+  _lastWaitAt = performance.now();
+  _scheduleResync(_RS_SETTLE);
+}
 window.addEventListener('focus', () => {
   if (state.playing) _scheduleResync(80);
 });

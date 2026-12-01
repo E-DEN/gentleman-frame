@@ -34,7 +34,8 @@ import {
   setEffectsHidden, setMaskHidden,
   _activePresetIdx,
   _showDelPopup,
-  _cancelResync, _scheduleResync,
+  _cancelResync, _scheduleResync, resumeAfterHidden,
+  _bufCap, setBufCap, getSourceShortSide,
   _isMuted,
 } from './canvas.js';
 import {
@@ -772,6 +773,8 @@ document.getElementById('filterResetBtn').addEventListener('click', () => {
     el.dispatchEvent(new Event('input'));
   });
   Object.keys(state.filterMaskOnly).forEach(key => setFilterMaskMode(key, false));
+  // 解像度は動画の最大（上限なし）に戻す。雨はここで 0 にしているので、再起動は不要
+  if (_bufCap !== 0) { setBufCap(0); _refreshBufCapUI(); }
 });
 
 // --- フィルターの適用範囲（全体 / マスク内のみ / マスク外のみ） ---
@@ -1072,6 +1075,47 @@ document.querySelectorAll('.fqp-btn[data-fqp]').forEach(btn => {
   });
 }
 _renderCustomFQP();
+
+// --- 処理解像度の上限 ---
+// 内部の処理（合成・フィルター・雨）の短辺をここまでに抑える。GPU が足りないときに下げる。
+// 選べるのは元の動画の解像度まで（右端 = 元の解像度）。1080p の動画で 4K は選べない
+const _CAP_STEPS = [720, 1080, 1440, 2160];
+const _elBufCap = document.getElementById('bufCap');
+const _elBufCapVal = document.getElementById('bufCapVal');
+let _capOpts = [];
+function _refreshBufCapUI() {
+  const src = getSourceShortSide();
+  if (!src) { // まだ何も読み込んでいない（初期値は最大 = 右端）
+    _capOpts = [];
+    _elBufCap.max = '1'; _elBufCap.defaultValue = '1'; _elBufCap.value = '1'; _elBufCap.disabled = true;
+    _elBufCapVal.value = '–';
+    updateSliderFill(_elBufCap);
+    return;
+  }
+  _capOpts = _CAP_STEPS.filter(v => v < src);
+  _capOpts.push(src); // 最後 = 元の解像度
+  const last = _capOpts.length - 1;
+  // 保存してある上限に一番近い（超えない）段。上限なし・元より大きい上限は右端
+  let idx = last;
+  if (_bufCap > 0 && _bufCap < src) idx = Math.max(0, _capOpts.filter(v => v <= _bufCap).length - 1);
+  _elBufCap.max = String(last);
+  _elBufCap.defaultValue = String(last); // 単体のリセットボタンで、動画の解像度（右端）に戻す
+  _elBufCap.value = String(idx);
+  _elBufCap.disabled = last === 0;
+  _elBufCapVal.value = String(_capOpts[idx]);
+  updateSliderFill(_elBufCap);
+}
+_elBufCap.addEventListener('input', () => {
+  const idx = parseInt(_elBufCap.value, 10);
+  const last = _capOpts.length - 1;
+  setBufCap(idx === last ? 0 : _capOpts[idx]);
+  _refreshBufCapUI();
+  if (parseInt(elFilterRain.value, 10) > 0) _startRainOverlay(); // 雨のオーバーレイも新しい大きさで作り直す
+});
+document.addEventListener('gf-native-size', _refreshBufCapUI);
+// 他のスライダーと同じ、単体のリセットボタンを付ける（値の表示は _refreshBufCapUI が決める）
+bindSlider('bufCap', 'bufCapVal', v => (_capOpts[v] != null ? String(_capOpts[v]) : '–'), null);
+_refreshBufCapUI();
 
 // ミュートボタン
 // vid[i].volume / vid[i].muted を触ると Chromium の audio clock が乱れて currentTime がズレる。
@@ -1652,8 +1696,9 @@ canvas.addEventListener('mousedown', e => {
 // 再表示時（かつ再生中だった場合）に自動で再開する。
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    _cancelResync();
     [0, 1].forEach(i => { if (mediaType[i] === 'video') vid[i].pause(); });
   } else if (state.playing) {
-    [0, 1].forEach(i => { if (loaded[i] && mediaType[i] === 'video') vid[i].play().catch(() => {}); });
+    resumeAfterHidden();
   }
 });
