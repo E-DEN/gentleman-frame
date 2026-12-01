@@ -5,7 +5,7 @@ import {
   vid, mediaType, loaded,
   _compositeT, _playDelayTimers,
   setCompositeT, setCompositeLastRaf, setCompositeSeekPending,
-  _scheduleResync, _cancelResync,
+  _scheduleResync, _cancelResync, _clearStallHold,
   elPlayBtn,
   _getOffsets,
 } from './canvas.js';
@@ -28,6 +28,7 @@ export function setPlaying(playing) {
 }
 
 export async function _applyCompositeT(T) {
+  _clearStallHold();
   _playDelayTimers.forEach(t => clearTimeout(t));
   _playDelayTimers.length = 0;
   setCompositeLastRaf(null);

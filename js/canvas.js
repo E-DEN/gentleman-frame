@@ -446,11 +446,86 @@ export function setModalOpen(v) { _modalOpen = v; }
 export function setEffectsHidden(v) { effectsHidden = v; }
 export function setMaskHidden(v) { maskHidden = v; }
 
+// --- 自動リシンク（背景 vid[0] と前景 vid[1] の再生位置を揃える） ---
+// 4K など重い映像（フィルターでの GPU 負荷が高いときも）では、デコードが追いつかず片方だけが止まる（waiting）ことがある。
+// 以前は「30ms を超えたらすぐ両方を止めてシークし直す」だったため、止まった結果のずれを直そうとしたシークが
+// さらにデコードを止め、リシンクが連鎖して動画が頻繁に止まった。次の方針でこれを防ぐ。
+//  1. 片方が止まったら、もう片方も止めて待つ（ずれを作らない）。止まった方が再生できる状態に戻ったら一緒に再開する
+//  2. ずれの判定は、両方が再生できる状態（readyState >= 3・シーク中でない・直近に止まっていない）のときだけ行う
+//  3. 一過性のずれでは動かない（2 回続けて許容外のときだけ。大きなずれはすぐ）
+//  4. 直し方は、先行している方を止めて待つだけ（1 秒以内のずれ）。それ以上のときだけシークし、
+//     シークした後は両方が再生できる状態になるのを待ってから一緒に再生する
+//  5. 続けて直した場合は間隔を倍々に空ける（直らない環境で何度も止めない）
+const _RS_TOL = 0.05;        // この秒数までのずれは許容
+const _RS_BIG = 0.25;        // これ以上のずれは、続けて確認せずすぐ直す
+const _RS_MIN_GAP = 1500;    // リシンクどうしの最短間隔（ms）。直した直後にまた必要になるたびに倍にする
+const _RS_MAX_GAP = 12000;
+const _RS_QUIET = 15000;     // この間リシンク不要なら間隔を元に戻す
+const _RS_SETTLE = 1500;     // 直近に止まってから、ずれを判定するまで待つ時間（ms）
+const _RS_READY_TIMEOUT = 6000;
+const _RS_NUDGE_MAX = 1.0;   // このずれまでは、先行している方を止めて待つだけで直す（シークしない）
+const _HOLD_TIMEOUT = 4000;
+
 // _resyncGen: キャンセルトークン。
 // _doResync は async のため await 中に pause/seek が割り込むと
 // 古いインスタンスが seeked 復帰後に vid[1] を誤操作するレースが生じる。
 // _scheduleResync / _cancelResync でインクリメントし、await 後に世代チェックして即 return する。
 let _resyncGen = 0;
+let _rsGap = _RS_MIN_GAP;
+let _rsLastAt = 0;
+let _rsBad = 0;
+let _lastWaitAt = 0;
+let _stallHold = false;
+let _stallIdx = 0;
+let _holdTimer = null;
+let _holdSince = 0;
+
+const _bothVideos = () => loaded[0] && loaded[1] && mediaType[0] === 'video' && mediaType[1] === 'video';
+const _canPlay = v => !v.seeking && v.readyState >= 3;
+
+// 待ち合わせ（stall barrier）の解除。再生中のまま止まっていた動画を一緒に再開する
+export function _clearStallHold() {
+  if (!_stallHold) return;
+  _stallHold = false;
+  clearInterval(_holdTimer);
+  _holdTimer = null;
+  setCompositeSeekPending(false);
+}
+function _onStall(i) {
+  if (!state.playing || _stallHold || _compositeSeekPending || !_bothVideos()) return;
+  if (vid[i].seeking || vid[i].ended) return;
+  _lastWaitAt = performance.now();
+  _stallHold = true;
+  _stallIdx = i;
+  _holdSince = _lastWaitAt;
+  setCompositeSeekPending(true); // 待っている間は合成時刻を止める
+  setCompositeLastRaf(null);
+  clearTimeout(_resyncTimer);
+  ++_resyncGen;
+  vid[1 - i].pause();
+  clearInterval(_holdTimer);
+  _holdTimer = setInterval(_tryReleaseHold, 100);
+}
+function _tryReleaseHold() {
+  if (!_stallHold) return;
+  const giveUp = performance.now() - _holdSince > _HOLD_TIMEOUT;
+  if (!state.playing || !_bothVideos()) { _clearStallHold(); return; }
+  // 止まっていた方が再生できるようになれば再開する（止めている方は、再生を始めてから読み込むので待たない）
+  if (!_canPlay(vid[_stallIdx]) && !giveUp) return;
+  _clearStallHold();
+  const [o1, o2] = _getOffsets();
+  [o1, o2].forEach((o, i) => {
+    // 負のオフセットで開始を遅らせている動画は、時刻になるまで再生しない
+    if (vid[i].paused && _compositeT + o >= 0) vid[i].play().catch(() => {});
+  });
+  _lastWaitAt = performance.now();
+  _scheduleResync(_RS_SETTLE);
+}
+[0, 1].forEach(i => {
+  vid[i].addEventListener('waiting', () => _onStall(i));
+  vid[i].addEventListener('canplay', _tryReleaseHold);
+});
+
 export function _scheduleResync(initialDelay = 100) {
   clearTimeout(_resyncTimer);
   ++_resyncGen; // in-flight の _doResync を無効化
@@ -459,31 +534,74 @@ export function _scheduleResync(initialDelay = 100) {
 export function _cancelResync() {
   clearTimeout(_resyncTimer);
   ++_resyncGen; // in-flight の _doResync を無効化
+  _clearStallHold();
+}
+// 両方の動画が再生できる状態になるまで待つ（シーク後に再生を始めて、すぐ止まるのを防ぐ）
+function _waitPlayable(timeout) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    const poll = setInterval(() => {
+      if ((_canPlay(vid[0]) && _canPlay(vid[1])) || performance.now() - t0 > timeout) { clearInterval(poll); res(); }
+    }, 50);
+  });
 }
 export async function _doResync() {
   const _gen = ++_resyncGen;
   if (!state.playing || _compositeSeekPending) return;
-  if (!loaded[0] || !loaded[1]) return;
-  if (mediaType[0] !== 'video' || mediaType[1] !== 'video') return;
+  if (!_bothVideos()) return;
   // play() 直後はまだ paused のことがある → リスケジュール
   if (vid[0].paused || vid[1].paused) {
     _resyncTimer = setTimeout(_doResync, 80);
+    return;
+  }
+  const now = performance.now();
+  // 止まっている最中・止まった直後のずれは、デコード待ちの結果。直そうとしてシークすると悪化するので判定しない
+  if (!(_canPlay(vid[0]) && _canPlay(vid[1])) || now - _lastWaitAt < _RS_SETTLE) {
+    _rsBad = 0;
+    _resyncTimer = setTimeout(_doResync, 400);
     return;
   }
 
   const [o1, o2] = _getOffsets();
   const diff = vid[1].currentTime - (vid[0].currentTime - o1 + o2);
 
-  if (Math.abs(diff) <= 0.030) {
-    // 30ms 以内は許容範囲。playbackRate が残っていた場合に備えてリセット
+  if (Math.abs(diff) <= _RS_TOL) {
+    _rsBad = 0;
+    if (now - _rsLastAt > _RS_QUIET) _rsGap = _RS_MIN_GAP;
+    // playbackRate が残っていた場合に備えてリセット
     [0, 1].forEach(i => { vid[i].playbackRate = 1.0; });
-    _resyncTimer = setTimeout(_doResync, 1500);
+    _resyncTimer = setTimeout(_doResync, 1000);
+    return;
+  }
+  // 小さなずれは、続けて 2 回確認してから直す（一過性のずれでシークしない）
+  if (Math.abs(diff) < _RS_BIG && ++_rsBad < 2) {
+    _resyncTimer = setTimeout(_doResync, 300);
+    return;
+  }
+  // 直した直後にまた必要になる場合は、間隔を空ける
+  const wait = _rsLastAt + _rsGap - now;
+  if (wait > 0) {
+    _resyncTimer = setTimeout(_doResync, Math.max(300, wait));
+    return;
+  }
+  _rsBad = 0;
+  _rsGap = Math.min(_RS_MAX_GAP, _rsGap * 2);
+  _rsLastAt = now;
+
+  // 先行している方を、ずれの分だけ止めて待つ（シークしないので、デコードをやり直さず軽い）
+  if (Math.abs(diff) <= _RS_NUDGE_MAX) {
+    const lead = diff > 0 ? 1 : 0;
+    vid[lead].pause();
+    await new Promise(res => setTimeout(res, Math.abs(diff) * 1000));
+    if (state.playing) vid[lead].play().catch(() => {});
+    if (_gen !== _resyncGen) return;
+    _lastWaitAt = performance.now();
+    _resyncTimer = setTimeout(_doResync, _RS_SETTLE);
     return;
   }
 
-  // 30ms 超: 手動リシンクと同じ方式（両動画ポーズ → 両シーク → 同時再生）
+  // 大きなずれは、手動リシンクと同じ方式（両動画ポーズ → 必要な方をシーク → 両方が再生できるのを待つ → 同時再生）。
   // playbackRate 補正は音声フェイザー・視覚スタッターの原因になるため使用しない。
-  // シーク後 300ms で残差を再チェックし、2〜3 回のシークで < 30ms に収束させる。
   _playDelayTimers.forEach(t => clearTimeout(t));
   _playDelayTimers.length = 0;
   setCompositeLastRaf(null);
@@ -491,17 +609,12 @@ export async function _doResync() {
   vid[0].pause();
   vid[1].pause();
   const T = _compositeT;
-  await Promise.all([0, 1].map(i => {
+  [0, 1].forEach(i => {
     const o = i === 0 ? o1 : o2;
     const vt = Math.max(0, Math.min(vid[i].duration || 0, T + o));
-    if (Math.abs(vid[i].currentTime - vt) < 0.003) return Promise.resolve();
-    return new Promise(res => {
-      // seeked が来ない場合に永久ハングするのを防ぐ安全タイムアウト
-      const t = setTimeout(res, 1000);
-      vid[i].addEventListener('seeked', () => { clearTimeout(t); res(); }, { once: true });
-      vid[i].currentTime = vt;
-    });
-  }));
+    if (Math.abs(vid[i].currentTime - vt) >= 0.003) vid[i].currentTime = vt;
+  });
+  await _waitPlayable(_RS_READY_TIMEOUT);
   if (_gen !== _resyncGen) {
     setCompositeSeekPending(false);
     if (state.playing) { vid[0].play().catch(() => {}); vid[1].play().catch(() => {}); }
@@ -517,8 +630,9 @@ export async function _doResync() {
       vid[i].play().catch(() => {});
     }
   });
-  // 300ms 後に残差チェック（複数回収束用）
-  _resyncTimer = setTimeout(_doResync, 300);
+  _lastWaitAt = performance.now();
+  // 再生を始めて落ち着いてから、残差を確認する
+  _resyncTimer = setTimeout(_doResync, _RS_SETTLE);
 }
 
 // バックグラウンド復帰時に即座再同期（動画が進んでいる場合のみ。復帰後のズレが大きいことがあるため）
