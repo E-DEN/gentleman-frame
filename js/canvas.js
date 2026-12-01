@@ -133,20 +133,6 @@ offCvs.width  = canvas.width;
 offCvs.height = canvas.height;
 export const offCtx  = offCvs.getContext('2d');
 
-// ポストプロセス用オフスクリーンキャンバス（色収差など）
-export const postCvs = document.createElement('canvas');
-postCvs.width  = canvas.width;
-postCvs.height = canvas.height;
-export const postCtx  = postCvs.getContext('2d');
-export const chCvs = document.createElement('canvas');
-chCvs.width  = canvas.width;
-chCvs.height = canvas.height;
-export const chCtx  = chCvs.getContext('2d');
-export const caCvs = document.createElement('canvas');
-caCvs.width  = canvas.width;
-caCvs.height = canvas.height;
-export const caCtx  = caCvs.getContext('2d');
-
 // Canvas バッファ解像度を CSS 表示サイズに同期してアップスケール時のぼかしを防ぐ
 export let _canvasAR = 1920 / 1080; // 現在のアスペクト比
 export let _prevBufW = 1920, _prevBufH = 1080; // バッファ変更前のサイズ（マスク比率スケール用）
@@ -175,9 +161,6 @@ export function _syncAllBuffers(w, h) {
   overlayCanvas.width = w; overlayCanvas.height = h;
   anchorCanvas.width  = w; anchorCanvas.height  = h;
   offCvs.width  = w; offCvs.height = h;
-  postCvs.width = w; postCvs.height = h;
-  chCvs.width   = w; chCvs.height  = h;
-  caCvs.width   = w; caCvs.height  = h;
 }
 
 export function _syncMaskSliders() {

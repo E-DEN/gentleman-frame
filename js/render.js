@@ -4,7 +4,7 @@ import { state, _animColors, _ANIM_DEFAULTS, _presetsReady } from './state.js';
 import {
   canvas, displayCtx, renderCvs, ctx,
   overlayCanvas, overlayCtx, anchorCanvas, anchorCtx,
-  offCvs, offCtx, postCvs, postCtx, chCvs, chCtx, caCvs, caCtx,
+  offCvs, offCtx,
   effectsWrap, svgGblurEl,
   vid, img, mediaType, loaded, visHidden, maskHidden, effectsHidden,
   getMediaSrc, getVidFrameTs, getHandles, HANDLE_SZ,
@@ -405,14 +405,6 @@ function _edgeExtended(src, W, H, p) {
   return _extCvs;
 }
 
-// src を (dx, dy) ずらして dst に描く。ずらして空いた端は、端の画素を複製して埋める
-// （そのままだと、ずらした幅の帯が端に残り、エンボスなどの差分でそこだけ別の絵になる）
-function _drawShifted(dst, src, W, H, dx, dy) {
-  const p = Math.max(Math.abs(dx), Math.abs(dy));
-  const ext = _edgeExtended(src, W, H, p);
-  dst.drawImage(ext, dx - p, dy - p);
-}
-
 // ピクセル化（モザイク）。block = 値 × 4 px。適用範囲に応じて、全面 / マスク内のみ / マスク外のみ を target へ copy で描く。
 // holeFix: マスク外側のブロックに、枠の中の前景の色が混ざらないよう、枠の中を周囲の色で埋めた絵から作り直す
 let _pixSmall = null, _pixSmallCtx = null, _pixFull = null, _pixFullCtx = null, _pixPatch = null, _pixPatchCtx = null;
@@ -634,18 +626,14 @@ export function _renderFrame() {
   // --- フィルター（色収差〜カラーフレア） ---
   if (!effectsHidden) {
     const _maskClipOk = !maskHidden && (loaded[1] ? !visHidden[1] : loaded[0] && !visHidden[0]);
-    if (_applyFiltersViaGL(W, H, m, _maskClipOk)) { _lastFilterPath = 'WebGL'; }
-    else { _lastFilterPath = '2D（WebGL 不使用）'; _applyFilters2D(W, H, m, _maskClipOk); }
+    _lastFilterPath = _applyFiltersViaGL(W, H, m, _maskClipOk) ? 'WebGL' : 'フィルターなし（WebGL 使用不可）';
   }
 }
 
-// --- フィルター（WebGL 版） ---
-// 使えない環境・描画に失敗した場合は false を返し、2D 版で描く。
-// URL に ?gl=0 を付けると 2D 版に固定できる（見た目の比較・不具合時の切り分け用）
-const _filterGLEnabled = new URLSearchParams(location.search).get('gl') !== '0';
+// --- フィルター（WebGL） ---
+// フィルターは WebGL2 だけで描く。使えない環境・描画に失敗したときは false を返し、フィルターなしの絵のままにする
 let _glWarmed = false;
 function _applyFiltersViaGL(W, H, m, maskClipOk) {
-  if (!_filterGLEnabled) return false;
   const v = el => (el ? parseFloat(el.value) : 0);
   const mo = {}, inv = {};
   for (const k in state.filterMaskOnly) {
@@ -673,15 +661,7 @@ function _applyFiltersViaGL(W, H, m, maskClipOk) {
   return true;
 }
 
-// フィルター適用範囲のクリップ。inverse = true ならマスクの外側だけに適用する（evenodd で全体からマスクを除く）
-function _clipMaskRegion(c, m, inverse, W, H) {
-  const p = buildMaskPath(c, m);
-  if (!inverse) { if (p) c.clip(p); else c.clip(); return; }
-  if (p) { const q = new Path2D(); q.rect(0, 0, W, H); q.addPath(p); c.clip(q, 'evenodd'); }
-  else { c.rect(0, 0, W, H); c.clip('evenodd'); }
-}
-
-// フィルム粒子のノイズ（256×256 を何枚か作り置きしてランダムに選ぶ）。2D 版・WebGL 版で共用
+// フィルム粒子のノイズ（256×256 を何枚か作り置きしてランダムに選ぶ）
 function _fillGrain(grainAmt) {
   // 毎フレーム 256×256 の乱数を作り直すと 4K では無視できない時間になるため、粒子画像を何枚か作り置きして
   // ランダムに選ぶ（見た目はフレームごとに違う粒子のまま）。強さが変わったら作り直す。使う画像（canvas）を返す
@@ -732,372 +712,6 @@ function _maskAlphaBox(W, H, m) {
   p ? c.fill(p) : c.fill();
   const L = _moLayer;
   return { cvs: L.cvs, x: L.x, y: L.y, dw: L.dw, dh: L.dh, sw: L.sw, sh: L.sh };
-}
-
-// --- フィルター（2D Canvas 版） ---
-// WebGL が使えないとき・WebGL 版が対応しない設定のときの描画経路。
-// WebGL 版（gl-filters.js）はこの関数と同じ順序・同じ計算で、結果が一致するように作ってある
-function _applyFilters2D(W, H, m, _maskClipOk) {
-  // --- 色収差（放射状、スケールベース） ---
-  const caAmt = parseFloat(elFilterCA.value);
-  if (caAmt > 0) {
-    const _foCA = _maskClipOk && state.filterMaskOnly.ca;
-    _snapToPost();
-    const s = caAmt * 0.002;
-    const cx = W / 2, cy = H / 2;
-    const _drawCh = (color, scale) => {
-      chCtx.clearRect(0, 0, W, H);
-      if (scale < 1) chCtx.drawImage(postCvs, 0, 0);
-      chCtx.save();
-      chCtx.translate(cx, cy);
-      chCtx.scale(scale, scale);
-      chCtx.translate(-cx, -cy);
-      chCtx.drawImage(postCvs, 0, 0);
-      chCtx.restore();
-      chCtx.globalCompositeOperation = 'multiply';
-      chCtx.fillStyle = color;
-      chCtx.fillRect(0, 0, W, H);
-      chCtx.globalCompositeOperation = 'source-over';
-      caCtx.drawImage(chCvs, 0, 0);
-    };
-    caCtx.clearRect(0, 0, W, H);
-    caCtx.globalCompositeOperation = 'screen';
-    _drawCh('red',  1 + s);
-    _drawCh('lime', 1);
-    _drawCh('blue', 1 - s);
-    caCtx.globalCompositeOperation = 'source-over';
-    if (_foCA) {
-      ctx.save(); _clipMaskRegion(ctx, m, _foCA === 'out', W, H);
-      ctx.drawImage(caCvs, 0, 0);
-      ctx.restore();
-    } else {
-      ctx.clearRect(0, 0, W, H);
-      ctx.drawImage(caCvs, 0, 0);
-    }
-  }
-
-  // --- Highlights (明るいトーン域を操作) ---
-  // 色温度・色合い・マット・ハイライト(暗く)・シャドウ(明るく)は、いずれも「チャンネルごとの 1 次式 c' = c*A + B」で、
-  // 連続するものは 1 回の塗りに合成できる（全面の塗りを 1 回減らすごとに 4K では約 1ms 軽くなる）。
-  // soft-light・グラデーションなど 1 次式で表せない処理の前に _affFlush() で吐き出して順序を保つ
-  let _aff = null;
-  const _affFlush = () => {
-    if (!_aff) return;
-    const { A, r, g, b, fo } = _aff;
-    _aff = null;
-    const a = 1 - A;
-    if (a <= 1e-6) return;
-    ctx.save();
-    if (fo) _clipMaskRegion(ctx, m, fo === 'out', W, H);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = `rgba(${Math.min(255, r / a * 255)},${Math.min(255, g / a * 255)},${Math.min(255, b / a * 255)},${a})`;
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
-  };
-  const _affStart = fo => {
-    if (_aff && _aff.fo !== fo) _affFlush();
-    if (!_aff) _aff = { A: 1, r: 0, g: 0, b: 0, fo };
-  };
-  // 定数色 (r,g,b: 0〜1) を不透明度 a で通常合成
-  const _affOver = (a, r, g, b, fo) => {
-    _affStart(fo);
-    _aff.A *= 1 - a;
-    _aff.r = _aff.r * (1 - a) + r * a;
-    _aff.g = _aff.g * (1 - a) + g * a;
-    _aff.b = _aff.b * (1 - a) + b * a;
-  };
-  // グレー (0〜1) を乗算
-  const _affMul = (gray, fo) => {
-    _affStart(fo);
-    _aff.A *= gray; _aff.r *= gray; _aff.g *= gray; _aff.b *= gray;
-  };
-  const hlAmt = parseFloat(elFilterHighlight.value);
-  if (hlAmt !== 0) {
-    const _foHL = _maskClipOk && state.filterMaskOnly.highlight;
-    const t = Math.abs(hlAmt) / 100;
-    if (hlAmt < 0) {
-      _affMul(Math.round(255 - t * 55) / 255, _foHL);
-    } else {
-      _affFlush();
-      ctx.save();
-      if (_foHL) _clipMaskRegion(ctx, m, _foHL === 'out', W, H);
-      ctx.globalCompositeOperation = 'soft-light';
-      ctx.fillStyle = `rgba(255,255,255,${t * 0.60})`;
-      ctx.fillRect(0, 0, W, H);
-      ctx.restore();
-    }
-  }
-
-  // --- Shadows (暗いトーン域を操作) ---
-  const shAmt = parseFloat(elFilterShadow.value);
-  if (shAmt !== 0) {
-    const _foSH = _maskClipOk && state.filterMaskOnly.shadow;
-    const t = Math.abs(shAmt) / 100;
-    if (shAmt > 0) {
-      // screen（グレー）= 白を不透明度 brightness/255 で通常合成するのと同じ
-      _affOver(Math.round(t * 72) / 255, 1, 1, 1, _foSH);
-    } else {
-      _affFlush();
-      ctx.save();
-      if (_foSH) _clipMaskRegion(ctx, m, _foSH === 'out', W, H);
-      ctx.globalCompositeOperation = 'soft-light';
-      ctx.fillStyle = `rgba(0,0,0,${t * 0.60})`;
-      ctx.fillRect(0, 0, W, H);
-      ctx.restore();
-    }
-  }
-
-  // --- ビネット ---
-  const vigAmt = parseFloat(elFilterVignette.value);
-  if (vigAmt > 0) {
-    _affFlush();
-    const _moVIG = _maskClipOk && state.filterMaskOnly.vignette;
-    const _foVIG = _moVIG === true;   // マスク内のみ: ビネットの中心・半径もマスクに合わせる
-    const _outVIG = _moVIG === 'out'; // マスク外のみ: ビネットは全体の形のまま、枠内だけ除く
-    const cx = W / 2, cy = H / 2;
-    const _vigX = _foVIG ? m.x + m.w / 2 : cx;
-    const _vigY = _foVIG ? m.y + m.h / 2 : cy;
-    const _vigR1 = _foVIG ? Math.min(m.w, m.h) * 0.30 : Math.min(W, H) * 0.30;
-    const _vigR2 = _foVIG ? Math.sqrt((m.w/2)**2 + (m.h/2)**2) * 1.10 : Math.sqrt(cx*cx + cy*cy) * 1.10;
-    const vg = ctx.createRadialGradient(_vigX, _vigY, _vigR1, _vigX, _vigY, _vigR2);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, `rgba(0,0,0,${(vigAmt / 10) * 0.85})`);
-    ctx.save();
-    if (_moVIG) _clipMaskRegion(ctx, m, _outVIG, W, H);
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
-  }
-
-  // --- Color Temperature (色温度) ---
-  const tempAmt = parseFloat(elFilterTemp.value);
-  if (tempAmt !== 0) {
-    const _foTMP = _maskClipOk && state.filterMaskOnly.temp;
-    const t2 = Math.abs(tempAmt) / 50;
-    if (tempAmt > 0) _affOver(0.22 * t2, 1, 140 / 255, 0, _foTMP);
-    else _affOver(0.22 * t2, 20 / 255, 80 / 255, 1, _foTMP);
-  }
-
-  // --- Tint (色かぶり補正: マゼンタ ↔ グリーン) ---
-  const tintAmt = parseFloat(elFilterTint.value);
-  if (tintAmt !== 0) {
-    const _foTINT = _maskClipOk && state.filterMaskOnly.tint;
-    const t2 = Math.abs(tintAmt) / 50;
-    if (tintAmt > 0) _affOver(0.14 * t2, 0, 210 / 255, 60 / 255, _foTINT);
-    else _affOver(0.14 * t2, 1, 0, 200 / 255, _foTINT);
-  }
-
-  // --- Matte (黒浮き + 白浮き) ---
-  const matteAmt = parseFloat(elFilterMatte.value);
-  if (matteAmt > 0) {
-    const _foMAT = _maskClipOk && state.filterMaskOnly.matte;
-    const t    = matteAmt / 10;
-    const lift  = Math.round(t * 50);
-    const crush = Math.round(255 - t * 45);
-    _affOver(lift / 255, 1, 1, 1, _foMAT); // screen（グレー）= 白の通常合成
-    _affMul(crush / 255, _foMAT);
-  }
-  _affFlush();
-
-  // --- Film Grain (フィルム粒子) ---
-  const grainAmt = parseFloat(elFilterGrain.value);
-  if (grainAmt > 0) {
-    const _moGR = _maskClipOk && state.filterMaskOnly.grain;
-    const _grainTile = _fillGrain(grainAmt);
-    ctx.save();
-    if (_moGR) _clipMaskRegion(ctx, m, _moGR === 'out', W, H);
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.drawImage(_grainTile, 0, 0, W, H);
-    ctx.restore();
-  }
-
-  // --- Bloom / にじみ ---
-  const waterAmt = elFilterBloom ? parseFloat(elFilterBloom.value) : 0;
-  if (waterAmt > 0) {
-    const _foW = _maskClipOk && state.filterMaskOnly.bloom;
-    if (_foW) { ctx.save(); _clipMaskRegion(ctx, m, _foW === 'out', W, H); }
-    const t = waterAmt / 10;
-    // ぼかしは低周波なので、4K 級では半解像度で処理して拡大する。
-    // 全面のぼかしコピーを 2 回重ねると 4K では急に重くなりコマ落ちが散発するが、
-    // 半解像度なら見た目の差は平均 0.5/255 程度に収まる。1080p 以下は従来どおり等倍
-    const k = W * H > 2.2e6 ? 0.5 : 1;
-    const sw = Math.ceil(W * k), sh = Math.ceil(H * k);
-    if (!_bloomCvs) { _bloomCvs = document.createElement('canvas'); _bloomCtx = _bloomCvs.getContext('2d'); }
-    if (_bloomCvs.width !== sw || _bloomCvs.height !== sh) { _bloomCvs.width = sw; _bloomCvs.height = sh; }
-    const bc = _bloomCtx;
-    // 1. 滲み: ぼかし+彩度ブースト済みコピーをノーマル合成
-    bc.clearRect(0, 0, sw, sh);
-    bc.filter = `blur(${t * 4 * k}px) saturate(${100 + t * 70}%)`;
-    bc.drawImage(renderCvs, 0, 0, sw, sh);
-    bc.filter = 'none';
-    ctx.save();
-    ctx.globalAlpha = t * 0.55;
-    ctx.drawImage(_bloomCvs, 0, 0, W, H);
-    ctx.restore();
-    // 2. エッジ濃縮: 軽いぼかしコピーを multiply で暗化
-    bc.clearRect(0, 0, sw, sh);
-    bc.filter = `blur(${t * 2 * k}px)`;
-    bc.drawImage(renderCvs, 0, 0, sw, sh);
-    bc.filter = 'none';
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = t * 0.30;
-    ctx.drawImage(_bloomCvs, 0, 0, W, H);
-    ctx.restore();
-    if (_foW) ctx.restore();
-  }
-
-  // --- Sharpness (オーバーレイ unsharp mask) ---
-  const sharpAmt = parseFloat(elFilterSharpness.value);
-  if (sharpAmt > 0) {
-    const _foSHP = _maskClipOk && state.filterMaskOnly.sharpness;
-    _snapToPost();
-    ctx.save();
-    if (_foSHP) _clipMaskRegion(ctx, m, _foSHP === 'out', W, H);
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.globalAlpha = Math.min(sharpAmt * 0.09, 0.85);
-    ctx.drawImage(postCvs, 0, 0);
-    ctx.restore();
-  }
-
-  // --- Pencil (鉛筆スケッチ) ---
-  const pencilAmt = elFilterPencil ? parseFloat(elFilterPencil.value) : 0;
-  if (pencilAmt > 0) {
-    const _foP = _maskClipOk && state.filterMaskOnly.pencil;
-    if (_foP) { ctx.save(); _clipMaskRegion(ctx, m, _foP === 'out', W, H); }
-    const t = pencilAmt / 10;
-    const offset = Math.max(1, Math.round(1 + t * 3));
-    // 差分でエッジ検出（エッジ部分が明るくなる）
-    _snapToPost();
-    postCtx.globalCompositeOperation = 'difference';
-    _drawShifted(postCtx, renderCvs, W, H, offset, offset);
-    postCtx.globalCompositeOperation = 'source-over';
-    // グレースケール + コントラスト強化 + 反転 → 白地に黒い線
-    chCtx.clearRect(0, 0, W, H);
-    chCtx.filter = `grayscale(1) brightness(3) contrast(${4 + t * 8}) invert(1)`;
-    chCtx.drawImage(postCvs, 0, 0);
-    chCtx.filter = 'none';
-    // multiply: 白地(非エッジ)は元画像を保持、黒線のみ乗算で描画
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = 0.7 + t * 0.3;
-    ctx.drawImage(chCvs, 0, 0);
-    ctx.restore();
-    if (_foP) ctx.restore();
-  }
-
-  // --- Emboss (エンボス) ---
-  const embossAmt = elFilterEmboss ? parseFloat(elFilterEmboss.value) : 0;
-  if (embossAmt > 0) {
-    const _foE = _maskClipOk && state.filterMaskOnly.emboss;
-    if (_foE) { ctx.save(); _clipMaskRegion(ctx, m, _foE === 'out', W, H); }
-    const t = embossAmt / 10;
-    const offset = Math.round(1 + t * 2);
-    _snapToPost();
-    postCtx.globalCompositeOperation = 'screen';
-    _drawShifted(postCtx, renderCvs, W, H, offset, offset);
-    postCtx.globalCompositeOperation = 'difference';
-    _drawShifted(postCtx, renderCvs, W, H, -offset, -offset);
-    postCtx.globalCompositeOperation = 'source-over';
-    chCtx.clearRect(0, 0, W, H);
-    chCtx.filter = 'brightness(2) invert(1) grayscale(1)';
-    chCtx.drawImage(postCvs, 0, 0);
-    chCtx.filter = 'none';
-    ctx.save();
-    ctx.globalAlpha = t;
-    ctx.drawImage(chCvs, 0, 0);
-    ctx.restore();
-    if (_foE) ctx.restore();
-  }
-
-  // --- Chalkboard (黒板) ---
-  const chalkAmt = elFilterChalkboard ? parseFloat(elFilterChalkboard.value) : 0;
-  if (chalkAmt > 0) {
-    const _foC = _maskClipOk && state.filterMaskOnly.chalkboard;
-    if (_foC) { ctx.save(); _clipMaskRegion(ctx, m, _foC === 'out', W, H); }
-    const t = chalkAmt / 10;
-    const offset = Math.round(1 + t * 2);
-    _snapToPost();
-    postCtx.globalCompositeOperation = 'difference';
-    _drawShifted(postCtx, renderCvs, W, H, offset, offset);
-    postCtx.globalCompositeOperation = 'source-over';
-    chCtx.clearRect(0, 0, W, H);
-    chCtx.filter = `grayscale(1) brightness(${1.5 + t * 0.5})`;
-    chCtx.drawImage(postCvs, 0, 0);
-    chCtx.filter = 'none';
-    ctx.save();
-    ctx.globalAlpha = t;
-    ctx.drawImage(chCvs, 0, 0);
-    ctx.restore();
-    if (_foC) ctx.restore();
-  }
-
-  // --- Night Vision (暗視) ---
-  const nightVisionAmt = elFilterNightVision ? parseFloat(elFilterNightVision.value) : 0;
-  if (nightVisionAmt > 0) {
-    const _foN = _maskClipOk && state.filterMaskOnly.nightvision;
-    if (_foN) { ctx.save(); _clipMaskRegion(ctx, m, _foN === 'out', W, H); }
-    const t = nightVisionAmt / 10;
-    postCtx.clearRect(0, 0, W, H);
-    postCtx.filter = `grayscale(1) brightness(${1.2 + t * 0.4}) contrast(${1 + t * 0.5})`;
-    postCtx.drawImage(renderCvs, 0, 0);
-    postCtx.filter = 'none';
-    chCtx.clearRect(0, 0, W, H);
-    chCtx.fillStyle = 'rgb(0,255,60)';
-    chCtx.fillRect(0, 0, W, H);
-    chCtx.globalCompositeOperation = 'multiply';
-    chCtx.drawImage(postCvs, 0, 0);
-    chCtx.globalCompositeOperation = 'source-over';
-    const lh = Math.max(1, Math.ceil(H / 320));
-    chCtx.fillStyle = `rgba(0,0,0,${t * 0.18})`;
-    for (let y = 0; y < H; y += lh * 2) { chCtx.fillRect(0, y, W, lh); }
-    ctx.save();
-    ctx.globalAlpha = t;
-    ctx.drawImage(chCvs, 0, 0);
-    ctx.restore();
-    if (_foN) ctx.restore();
-  }
-
-  // --- Airbrush (エアブラシ) ---
-  const airbrushAmt = elFilterAirbrush ? parseFloat(elFilterAirbrush.value) : 0;
-  if (airbrushAmt > 0) {
-    const _foA = _maskClipOk && state.filterMaskOnly.airbrush;
-    if (_foA) { ctx.save(); _clipMaskRegion(ctx, m, _foA === 'out', W, H); }
-    const t = airbrushAmt / 10;
-    postCtx.clearRect(0, 0, W, H);
-    postCtx.filter = `brightness(${1 + t * 0.5}) saturate(${1 + t * 20}) blur(${t * 8}px) contrast(${1 + t * 3})`;
-    postCtx.drawImage(renderCvs, 0, 0);
-    postCtx.filter = 'none';
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = t * 0.7;
-    ctx.drawImage(postCvs, 0, 0);
-    ctx.restore();
-    if (_foA) ctx.restore();
-  }
-
-  // --- Color Flare (カラーフレア) ---
-  const flareAmt = parseFloat(elFilterFlare.value);
-  if (flareAmt > 0) {
-    const _foFL = _maskClipOk && state.filterMaskOnly.flare;
-    const alpha = (flareAmt / 10) * 0.35;
-    ctx.save();
-    if (_foFL) _clipMaskRegion(ctx, m, _foFL === 'out', W, H);
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0,    `rgba(255,0,80,${alpha})`);
-    grad.addColorStop(0.2,  `rgba(255,120,0,${alpha})`);
-    grad.addColorStop(0.4,  `rgba(255,240,0,${alpha})`);
-    grad.addColorStop(0.6,  `rgba(0,220,80,${alpha})`);
-    grad.addColorStop(0.8,  `rgba(0,120,255,${alpha})`);
-    grad.addColorStop(1,    `rgba(160,0,255,${alpha})`);
-    ctx.globalCompositeOperation = 'screen';
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
-  }
-
-  // --- Cinematic Bars: barsOverlay div (effectsWrap 外側) で描画— updateBarsOverlay() 制御 ---
-
 }
 
 // --- コンポジット時刻 ---
@@ -1219,16 +833,6 @@ function _spectrumSkyline(ctx, m) {
   }
   if (specRotate !== 0) ctx.restore();
   return true;
-}
-
-// にじみ（ブルーム）用の作業キャンバス（4K 級では半解像度）
-let _bloomCvs = null, _bloomCtx = null;
-
-// フレーム全面の複製（postCvs へ上書きコピー）。clearRect + 通常合成より、dst を読まない copy の方が軽い
-function _snapToPost() {
-  postCtx.globalCompositeOperation = 'copy';
-  postCtx.drawImage(renderCvs, 0, 0);
-  postCtx.globalCompositeOperation = 'source-over';
 }
 
 // --- 小キャンバス描画レイヤー ---
@@ -1469,7 +1073,7 @@ const _paintedTs = [-1, -1];
 let _dirtyHooked = false;
 let _paintOwed = false;
 let _skipKind = 'idle';
-let _lastFilterPath = '2D';
+let _lastFilterPath = 'WebGL';
 function _markDirty() { _dirtyUntil = performance.now() + _DIRTY_HOLD_MS; }
 function _hookDirtyEvents() {
   if (_dirtyHooked) return;
@@ -1551,7 +1155,7 @@ const _perfInfo = {
 export function render(now) {
   _hookDirtyEvents();
   // 動画・画像が読み込まれたら、アイドル時に WebGL フィルターのシェーダーを準備しておく
-  if (!_glWarmed && _filterGLEnabled && (loaded[0] || loaded[1])) {
+  if (!_glWarmed && (loaded[0] || loaded[1])) {
     _glWarmed = true;
     (window.requestIdleCallback || (cb => setTimeout(cb, 500)))(() => warmUpFiltersGL());
   }

@@ -1,14 +1,13 @@
 // gl-filters.js — フィルター（色収差〜カラーフレア）の WebGL2 版
 //
-// render.js の _applyFilters2D と同じ順序・同じ計算を GPU のシェーダーで行う。
-// 2D Canvas 版はフィルター 1 つごとに 4K 全面の合成を数回ずつ繰り返すため、重ねるほど重くなる。
-// こちらは「周囲の画素を読む処理」（色収差・にじみ・鉛筆・エンボス・黒板・エアブラシ）ごとに 1 パスにまとめ、
+// render.js から呼ばれる、フィルター（色収差〜カラーフレア）の唯一の描画経路。
+// 「周囲の画素を読む処理」（色収差・にじみ・鉛筆・エンボス・黒板・エアブラシ）ごとに 1 パスにまとめ、
 // 画素ごとに完結する処理（色補正・ビネット・グレインなど）はそのパスに相乗りさせる。
 //
 // 画像は「0 行目 = キャンバスの上端」の向きでテクスチャに持ち、最後のキャンバス出力でだけ上下を反転する。
-// 途中のテクスチャは 2D 版と同じく 8bit（RGBA8）で、非 premultiplied（ぼかし用の中間だけ premultiplied）。
+// 途中のテクスチャは 8bit（RGBA8）で、非 premultiplied（ぼかし用の中間だけ premultiplied）。
 
-// --- 処理の番号（2D 版の実行順） ---
+// --- 処理の番号（実行順） ---
 const OP = {
   CA: 0, HL: 1, SH: 2, VIG: 3, TEMP: 4, TINT: 5, MATTE: 6, GRAIN: 7,
   BLOOM1: 8, BLOOM2: 9, SHARP: 10, PENCIL: 11, EMBOSS: 12, CHALK: 13, NIGHT: 14, AIR: 15, FLARE: 16,
@@ -103,7 +102,7 @@ void main() {
   // --- 近傍を読む処理（パスの先頭のみ） ---
   if (uFirst == 0 && on(0)) {
     // 色収差: 赤は拡大、青は縮小、緑は等倍。縮小した青は等倍の青の上に重ね、縁は
-    // 「画像の外を透明として補間した不透明度 × 描画範囲の被覆率」で混ぜる（2D 版との差は縁の 1px だけ）
+    // 「画像の外を透明として補間した不透明度 × 描画範囲の被覆率」で混ぜる
     vec2 ctr = uSize * 0.5;
     vec2 qr = ctr + (p - ctr) / (1.0 + uCaS);
     vec2 qb = ctr + (p - ctr) / (1.0 - uCaS);
@@ -325,7 +324,7 @@ function _init() {
     _gl = gl;
     return true;
   } catch (e) {
-    console.warn('[gl-filters] WebGL2 を初期化できないため 2D 版を使います', e);
+    console.warn('[gl-filters] WebGL2 を初期化できないため、フィルターは使えません', e);
     _broken = true;
     return false;
   }
@@ -380,7 +379,7 @@ export function warmUpFiltersGL() {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // 実行の完了まで待つ
     _res.warmed = true;
   } catch (e) {
-    console.warn('[gl-filters] 事前準備に失敗したため 2D 版を使います', e);
+    console.warn('[gl-filters] 事前準備に失敗しました', e);
     _broken = true;
   }
 }
@@ -437,7 +436,7 @@ function _blur(gl, srcTex, srcW, srcH, dw, dh, sigma, slotA, slotB, opt = {}) {
   return pass(tHoriz, dw, dh, _target(gl, slotB, dw, dh), [0, 1], true, 0, null, opt.post, r, w);
 }
 
-// --- パラメータ（2D 版と同じ式） ---
+// --- パラメータ ---
 function _params(A, W, H, m) {
   const P = { on: 0, mo: 0, inv: 0 };
   const set = (k, v) => { if (v) P.on |= 1 << k; };
@@ -484,7 +483,7 @@ function _params(A, W, H, m) {
   if (A.bloom > 0) {
     set(OP.BLOOM1, true); set(OP.BLOOM2, true);
     const t = A.bloom / 10;
-    // 4K 級では半解像度でぼかす（2D 版と同じ条件）
+    // 4K 級では半解像度でぼかす
     const k = W * H > 2.2e6 ? 0.5 : 1;
     P.bloom = { t, k, sw: Math.ceil(W * k), sh: Math.ceil(H * k) };
   }
@@ -540,7 +539,7 @@ function _schedule(on) {
  * @param {HTMLCanvasElement} srcCvs  フィルター前の画像（W×H）
  * @param {object} A  スライダーの値など（render.js の _collectFilterArgs）
  * @param {object} hooks  { grain: () => canvas, mask: () => { cvs, x, y, dw, dh, sw, sh } }
- * @returns {HTMLCanvasElement|null|false}  結果のキャンバス / 何もしない場合 null / 使えない場合 false（2D 版で描く）
+ * @returns {HTMLCanvasElement|null|false}  結果のキャンバス / 何もしない場合 null / 使えない場合 false（フィルターなしのまま）
  */
 export function applyFiltersGL(srcCvs, W, H, m, A, hooks) {
   if (!_init() || _lost) return false;
@@ -635,7 +634,7 @@ export function applyFiltersGL(srcCvs, W, H, m, A, hooks) {
     }
     return _cvs;
   } catch (e) {
-    console.warn('[gl-filters] WebGL での描画に失敗したため 2D 版に切り替えます', e);
+    console.warn('[gl-filters] WebGL での描画に失敗しました', e);
     _broken = true;
     return false;
   }
