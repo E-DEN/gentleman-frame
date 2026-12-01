@@ -226,6 +226,7 @@ export function setBufCap(v) {
   _bufCap = _normCap(v);
   try { localStorage.setItem(_BUF_CAP_KEY, String(_bufCap)); } catch {}
   setCanvasAspectRatio(_nativeW || canvas.width, _nativeH || canvas.height);
+  document.dispatchEvent(new Event('gf-native-size')); // スライダーの表示を更新する
 }
 
 export function setCanvasAspectRatio(w, h) {

@@ -29,7 +29,7 @@ import {
   _isDraggingPreset,
   _applyMaskFromPm,
   _pendingMask, setPendingMask,
-  _bufferSynced, setCanvasAspectRatio,
+  _bufferSynced, setCanvasAspectRatio, _bufCap, setBufCap,
   _maskBorderFadeStart, setMaskBorderFadeStart,
   setFgFadeStart,
   setModalOpen,
@@ -70,6 +70,7 @@ export function collectSettings() {
     maskH:         state.mask.h,
     bufW:          canvas.width,
     bufH:          canvas.height,
+    bufCap:        _bufCap,
     maskShape:     state.mask.shape,
     arLock:        state.arLock,
     borderW:       elBorderW.value,
@@ -326,6 +327,8 @@ export function applySettings(d) {
     state.phoneShowDot = !!d.phoneShowDot;
     elPhoneUiBtnDot.classList.toggle('active', state.phoneShowDot);
   }
+  // 解像度の上限（0 = OFF）。古いプリセットには無く、その場合は今の設定のまま。枠の位置・大きさの換算より先に反映する
+  if (d.bufCap != null) setBufCap(+d.bufCap || 0);
   if (d.maskW != null) {
     setPendingMask({
       w: +d.maskW,
