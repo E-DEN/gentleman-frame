@@ -43,6 +43,8 @@ import {
   _glassesInitSize,
 } from './render.js';
 import { updateMediaControls, _updateDropLink } from './media.js';
+import { packJson, unpackJson } from './codec.js';
+import { showToast } from './toast.js';
 import { syncPlay, syncPause, syncStop, _applyCompositeT } from './playback.js';
 import { connectAudioElements, setMuteGain, swapGainNodes, setAudioFilter } from './spectrum.js';
 import './drag.js';
@@ -850,6 +852,55 @@ export function _collectFilterParams() {
 function _loadCustomFQP()        { try { return JSON.parse(localStorage.getItem(_FQP_CUSTOM_KEY) || '[]'); } catch { return []; } }
 function _saveCustomFQPList(lst) { localStorage.setItem(_FQP_CUSTOM_KEY, JSON.stringify(lst)); }
 
+// デバッグ用: 組み込みクイックプリセット（上の _FQP）にそのまま貼れる 1 行のコード
+function _fqpCode(name, params) {
+  let key = String(name || 'preset').replace(/[^A-Za-z0-9_]/g, '');
+  if (!key || /^\d/.test(key)) key = 'preset' + key;
+  const parts = Object.entries(params).filter(([k]) => k !== 'filterMaskOnly').map(([k, v]) => `${k}: ${v}`);
+  const scopes = Object.entries(params.filterMaskOnly || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v === 'out' ? "'out'" : 'true'}`);
+  if (scopes.length) parts.push(`filterMaskOnly: { ${scopes.join(', ')} }`);
+  return `${key}: { ${parts.join(', ')} },`;
+}
+// 共有用のコード: gfq~名前~圧縮した値（プリセットの gf~… と同じ作り）
+async function _filterCode(name, params) {
+  return `gfq~${String(name || '').replace(/~/g, '').slice(0, 20)}~${await packJson(params)}`;
+}
+async function _writeClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+}
+// Shift を押しながらだと、デバッグ用に _FQP へ貼れる 1 行のコードをコピーする
+async function _copyFQPCode(btn, name, params, asDebugLine) {
+  await _writeClipboard(asDebugLine ? _fqpCode(name, params) : await _filterCode(name, params));
+  btn.classList.add('fqp-copied');
+  setTimeout(() => btn.classList.remove('fqp-copied'), 800);
+  showToast(t('fqp-code-copied'), 'ok');
+}
+async function _importFilterCodes(raw) {
+  const codes = raw.replace(/[\uFF5E\u301C\u02DC\u2053\u223C\u3030\uFE4B\uFE4F]/g, '~').trim()
+    .split(/\s+(?=gfq~)/).map(s => s.trim()).filter(s => s.startsWith('gfq~'));
+  if (!codes.length) throw new Error('no gfq code');
+  const items = [];
+  for (const c of codes) {
+    const [, name, payload] = c.split('~');
+    const params = await unpackJson(payload);
+    if (!params || typeof params !== 'object') throw new Error('invalid params');
+    items.push({ name: name || t('fqp-imported-name'), params });
+  }
+  const lst = _loadCustomFQP();
+  lst.push(...items);
+  _saveCustomFQPList(lst);
+  _renderCustomFQP();
+  return items.length;
+}
+
 // クイックプリセットは「ひとつの見た目」として丸ごと適用する。
 // 雨は書かれていなければ 0（雨なし）、適用範囲は書かれていなければ全体に戻す（前のフィルターの設定を引き継がない）
 function _applyFQPParams(params) {
@@ -982,6 +1033,30 @@ document.querySelectorAll('.fqp-btn[data-fqp]').forEach(btn => {
   };
 
   saveBtn.addEventListener('click', _openForm);
+  // ヘッダのボタン: コードをコピー / コードを読み込む（プリセットと同じ）
+  document.getElementById('filterCodeCopyBtn').addEventListener('click', e => _copyFQPCode(e.currentTarget, '', _collectFilterParams(), e.shiftKey));
+  const codeRow = document.getElementById('filterCodeRow');
+  const codeInput = document.getElementById('filterCodeInput');
+  document.getElementById('filterCodeImportToggleBtn').addEventListener('click', () => {
+    const open = codeRow.style.display === 'none';
+    codeRow.style.display = open ? '' : 'none';
+    if (open) codeInput.focus();
+  });
+  const doImport = async () => {
+    if (!codeInput.value.trim()) return;
+    try {
+      const n = await _importFilterCodes(codeInput.value);
+      codeInput.value = ''; codeInput.classList.remove('error');
+      showToast(t('fqp-code-imported').replace('{n}', n), 'ok');
+    } catch (err) {
+      console.error('[filter code import]', err);
+      codeInput.classList.add('error');
+      showToast(t('fqp-code-err'), 'err');
+    }
+  };
+  document.getElementById('filterCodeLoadBtn').addEventListener('click', doImport);
+  codeInput.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) doImport(); });
+  codeInput.addEventListener('input', () => codeInput.classList.remove('error'));
   nameOk.addEventListener('click', _commit);
   nameCancel.addEventListener('click', _closeForm);
   nameInput.addEventListener('keydown', e => {
