@@ -844,21 +844,26 @@ export function _collectFilterParams() {
   return {
     ...Object.fromEntries(_FQP_FILTER_KEYS.map(id => [id, parseFloat(document.getElementById(id)?.value ?? 0)])),
     filterBlurScale: BLUR_SIGMA_PER_UNIT,
+    filterMaskOnly: { ...state.filterMaskOnly },
   };
 }
 function _loadCustomFQP()        { try { return JSON.parse(localStorage.getItem(_FQP_CUSTOM_KEY) || '[]'); } catch { return []; } }
 function _saveCustomFQPList(lst) { localStorage.setItem(_FQP_CUSTOM_KEY, JSON.stringify(lst)); }
 
+// クイックプリセットは「ひとつの見た目」として丸ごと適用する。
+// 雨は書かれていなければ 0（雨なし）、適用範囲は書かれていなければ全体に戻す（前のフィルターの設定を引き継がない）
 function _applyFQPParams(params) {
   // ぼかしの換算が記録されていない（旧）クイックプリセットは、スライダー値 = σ
   const blurScale = Number(params.filterBlurScale) || 1;
-  Object.entries(params).forEach(([id, val]) => {
-    if (id === 'filterBlurScale') return;
+  const scopes = params.filterMaskOnly || {};
+  Object.entries({ filterRain: 0, ...params }).forEach(([id, val]) => {
+    if (id === 'filterBlurScale' || id === 'filterMaskOnly') return;
     const el = document.getElementById(id);
     if (!el) return;
     el.value = id === 'filterBlur' ? Math.round(val * blurScale / BLUR_SIGMA_PER_UNIT * 100) / 100 : val;
     el.dispatchEvent(new Event('input'));
   });
+  Object.keys(state.filterMaskOnly).forEach(key => setFilterMaskMode(key, scopes[key] ?? false));
 }
 
 export function _renderCustomFQP() {
