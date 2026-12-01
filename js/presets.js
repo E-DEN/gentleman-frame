@@ -327,8 +327,8 @@ export function applySettings(d) {
     state.phoneShowDot = !!d.phoneShowDot;
     elPhoneUiBtnDot.classList.toggle('active', state.phoneShowDot);
   }
-  // 解像度の上限（0 = OFF）。古いプリセットには無く、その場合は今の設定のまま。枠の位置・大きさの換算より先に反映する
-  if (d.bufCap != null) setBufCap(+d.bufCap || 0);
+  // 解像度の上限（0 = OFF）。プリセットに無ければ OFF。枠の位置・大きさの換算より先に反映する
+  setBufCap(+d.bufCap || 0);
   if (d.maskW != null) {
     setPendingMask({
       w: +d.maskW,
