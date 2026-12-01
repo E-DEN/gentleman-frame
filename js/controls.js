@@ -1085,36 +1085,26 @@ const _elBufCapVal = document.getElementById('bufCapVal');
 let _capOpts = [];
 function _refreshBufCapUI() {
   const src = getSourceShortSide();
-  if (!src) { // まだ何も読み込んでいない（初期値は最大 = 右端）
-    _capOpts = [];
-    _elBufCap.max = '1'; _elBufCap.defaultValue = '1'; _elBufCap.value = '1'; _elBufCap.disabled = true;
-    _elBufCapVal.value = '–';
-    updateSliderFill(_elBufCap);
-    return;
-  }
-  _capOpts = _CAP_STEPS.filter(v => v < src);
-  _capOpts.push(src); // 最後 = 元の解像度
-  const last = _capOpts.length - 1;
-  // 保存してある上限に一番近い（超えない）段。上限なし・元より大きい上限は右端
-  let idx = last;
-  if (_bufCap > 0 && _bufCap < src) idx = Math.max(0, _capOpts.filter(v => v <= _bufCap).length - 1);
-  _elBufCap.max = String(last);
-  _elBufCap.defaultValue = String(last); // 単体のリセットボタンで、動画の解像度（右端）に戻す
+  // 一番左 = OFF（上限なし = 動画の解像度のまま。初期値）。そこから 720 → … と上げていく（動画の解像度より大きい値は無い）
+  _capOpts = src ? [0, ..._CAP_STEPS.filter(v => v < src)] : [0];
+  let idx = 0;
+  if (_capOpts.length > 1 && _bufCap > 0 && _bufCap < src) idx = Math.max(1, _capOpts.filter(v => v > 0 && v <= _bufCap).length);
+  _elBufCap.max = String(Math.max(1, _capOpts.length - 1));
+  _elBufCap.defaultValue = '0';
   _elBufCap.value = String(idx);
-  _elBufCap.disabled = last === 0;
-  _elBufCapVal.value = String(_capOpts[idx]);
+  _elBufCap.disabled = _capOpts.length < 2;
+  _elBufCapVal.value = idx === 0 ? 'OFF' : String(_capOpts[idx]);
   updateSliderFill(_elBufCap);
 }
 _elBufCap.addEventListener('input', () => {
   const idx = parseInt(_elBufCap.value, 10);
-  const last = _capOpts.length - 1;
-  setBufCap(idx === last ? 0 : _capOpts[idx]);
+  setBufCap(_capOpts[idx] || 0);
   _refreshBufCapUI();
   if (parseInt(elFilterRain.value, 10) > 0) _startRainOverlay(); // 雨のオーバーレイも新しい大きさで作り直す
 });
 document.addEventListener('gf-native-size', _refreshBufCapUI);
 // 他のスライダーと同じ、単体のリセットボタンを付ける（値の表示は _refreshBufCapUI が決める）
-bindSlider('bufCap', 'bufCapVal', v => (_capOpts[v] != null ? String(_capOpts[v]) : '–'), null);
+bindSlider('bufCap', 'bufCapVal', v => (v === 0 || _capOpts[v] == null ? 'OFF' : String(_capOpts[v])), null);
 _refreshBufCapUI();
 
 // ミュートボタン

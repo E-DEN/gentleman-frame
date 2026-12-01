@@ -595,7 +595,6 @@
         <input type="range" id="filterGrain" min="0" max="10" value="0" step="0.1">
         <input type="text" class="ctrl-val" id="filterGrainVal" value="0" spellcheck="false" autocomplete="off">
       </div>
-      <div class="ctrl-mini-sep"></div>
       <div class="ctrl-row">
         <label><span data-i18n="filter-rain">雨</span><button class="mo-btn mo-tri" id="filterRainMOBtn" data-i18n-title="filter-mask-off" title="適用範囲: 全体"><i data-lucide="scan"></i></button></label>
         <input type="range" id="filterRain" min="0" max="10" value="0" step="1">
@@ -617,6 +616,7 @@
         <input type="range" id="rainShadow" min="0" max="1" value="0" step="1">
         <input type="text" class="ctrl-val" id="rainShadowVal" value="OFF" spellcheck="false" autocomplete="off">
       </div>
+      <div class="ctrl-mini-sep"></div>
       <div class="ctrl-row">
         <label data-i18n="filter-bars">レターボックス</label>
         <input type="range" id="filterBars" min="0" max="10" value="0" step="0.1">
@@ -627,11 +627,11 @@
         <input type="range" id="filterFps" min="0" max="120" value="0" step="1">
         <input type="text" class="ctrl-val" id="filterFpsVal" value="0" spellcheck="false" autocomplete="off">
       </div>
-      <!-- 解像度の上限（この端末の設定。プリセットには含めない）。背景の大きさが処理全体の大きさになる。右端 = 元の解像度で、それより大きい値は選べない -->
+      <!-- 解像度の上限（この端末の設定。プリセットには含めない）。背景の大きさが処理全体の大きさになる。一番左 = OFF（動画の解像度のまま）で、動画の解像度以上は選べない -->
       <div class="ctrl-row" id="bufCapRow">
-        <label data-i18n="buf-cap" data-i18n-title="buf-cap-title" title="内部の処理解像度の上限（短辺）。右端 = 元の解像度">解像度</label>
-        <input type="range" id="bufCap" min="0" max="1" value="1" step="1" disabled>
-        <input type="text" class="ctrl-val" id="bufCapVal" value="–" readonly spellcheck="false" autocomplete="off">
+        <label data-i18n="buf-cap">解像度</label>
+        <input type="range" id="bufCap" min="0" max="1" value="0" step="1" disabled>
+        <input type="text" class="ctrl-val" id="bufCapVal" value="OFF" readonly spellcheck="false" autocomplete="off">
       </div>
     </div><!-- /filterCard -->
 
