@@ -378,6 +378,8 @@
       if (this._stopped) return;
       var gl = this.gl;
       gl.useProgram(gl.program);
+      // 描画先の大きさが変わった後も、ビューポートが古い大きさのまま残って隅だけに描かれないよう、毎回合わせる
+      gl.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       gl.createUniform('2f', 'parallax', 0, 0);
 
       if (mask && mask.mode) {
