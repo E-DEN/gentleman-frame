@@ -2068,7 +2068,13 @@ function _drawFrameBackdrop(ctx, rect, shape, opacity, fb, ft, s) {
   c.clearRect(0, 0, _bdCvs.width, _bdCvs.height);
   // 背景: 全体を縮小して左上を箱の位置に合わせて描く（部分指定の drawImage より速い）
   if (fb > 0) c.filter = `blur(${sigma * k}px)`;
-  c.drawImage(renderCvs, -x0 * k, -y0 * k, W * k, H * k);
+  if (fb > 0 && loaded[1] && !visHidden[1] && !maskHidden) {
+    // 枠の中の前景をそのままぼかすと、枠の外へ前景の色がにじむ。枠の中を周囲の色で埋めた絵をぼかす
+    const F = _holeFilled(renderCvs, x0, y0, bw, bh, state.mask, -x0, -y0);
+    c.drawImage(F, 0, 0, bw, bh, 0, 0, bw * k, bh * k);
+  } else {
+    c.drawImage(renderCvs, -x0 * k, -y0 * k, W * k, H * k);
+  }
   c.filter = 'none';
   // 以降は 4K の絶対座標のまま描ける
   c.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
