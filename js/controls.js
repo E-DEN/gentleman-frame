@@ -1385,10 +1385,9 @@ document.querySelectorAll('.shape-btn').forEach(btn => {
         m.x = Math.round(cx - m.w / 2); m.y = Math.round(cy - m.h / 2);
       }
       if (!state.arLock) { state.arLockBeforeAutoLock = false; state.arLock = true; _updateArLockBtn(); }
-    } else if (newShape === 'spectrum') {
-      connectAudioElements(vid[0], vid[1]);
-      if (!state.arLock) { state.arLockBeforeAutoLock = false; state.arLock = true; _updateArLockBtn(); }
     } else {
+      // スペクトラムは横長・縦長どちらも使うので、縦横比のロックはかけない（前の形状のロックは元に戻す）
+      if (newShape === 'spectrum') connectAudioElements(vid[0], vid[1]);
       if (state.arLockBeforeAutoLock !== null) {
         state.arLock = state.arLockBeforeAutoLock;
         state.arLockBeforeAutoLock = null;
@@ -1510,7 +1509,7 @@ document.getElementById('maskResetBtn').addEventListener('click', () => {
   state.mask.h = dh;
   state.mask.x = Math.round((canvas.width  - dw) / 2);
   state.mask.y = Math.round((canvas.height - dh) / 2);
-  state.arLock = (state.mask.shape === 'phone' || state.mask.shape === 'heart' || state.mask.shape === 'glasses' || state.mask.shape === 'spectrum');
+  state.arLock = (state.mask.shape === 'phone' || state.mask.shape === 'heart' || state.mask.shape === 'glasses');
   _updateArLockBtn();
   // リセット後の大きさを「入った時点の基準」に取り直す（出るときに入る前のサイズへ戻せる）
   if (state.mask.shape === 'glasses' && _glassesEntry) _glassesEntry.gw = dw;
