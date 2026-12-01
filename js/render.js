@@ -86,12 +86,22 @@ function _applyColorScopes(c, W, H, m, cf) {
 
 // シネマバーは effectsWrap（雨オーバーレイを含む）の外側の div で表示
 export const barsOverlay = document.getElementById('barsOverlay');
+// バーの下には映像を描かない（effectsWrap を切り抜き、背面を黒にする）。
+// 角丸の縁や端数ピクセルで、バーの下の映像が透けて白い線になるのを防ぐ
 export function updateBarsOverlay() {
   const barsAmt = parseFloat(elFilterBars.value);
-  if (barsAmt <= 0 || effectsHidden) { barsOverlay.style.background = ''; return; }
+  const area = barsOverlay.parentElement;
+  if (barsAmt <= 0 || effectsHidden) {
+    barsOverlay.style.background = '';
+    effectsWrap.style.clipPath = '';
+    area.style.background = '';
+    return;
+  }
   const pct = (barsAmt / 10) * 18;
   barsOverlay.style.background =
     `linear-gradient(to bottom, #000 ${pct}%, transparent ${pct}%, transparent ${100 - pct}%, #000 ${100 - pct}%)`;
+  effectsWrap.style.clipPath = `inset(calc(${pct}% + 1px) 0 calc(${pct}% + 1px) 0)`;
+  area.style.background = '#000';
 }
 
 // --- 雨オーバーレイ（WebGL – Codrops RainEffect ベース） ---
@@ -393,6 +403,14 @@ function _edgeExtended(src, W, H, p) {
   c.drawImage(src, W - 1, H - 1, 1, 1, W + p, H + p, p, p);
   c.imageSmoothingEnabled = true;
   return _extCvs;
+}
+
+// src を (dx, dy) ずらして dst に描く。ずらして空いた端は、端の画素を複製して埋める
+// （そのままだと、ずらした幅の帯が端に残り、エンボスなどの差分でそこだけ別の絵になる）
+function _drawShifted(dst, src, W, H, dx, dy) {
+  const p = Math.max(Math.abs(dx), Math.abs(dy));
+  const ext = _edgeExtended(src, W, H, p);
+  dst.drawImage(ext, dx - p, dy - p);
 }
 
 // ピクセル化（モザイク）。block = 値 × 4 px。適用範囲に応じて、全面 / マスク内のみ / マスク外のみ を target へ copy で描く。
@@ -952,7 +970,7 @@ function _applyFilters2D(W, H, m, _maskClipOk) {
     // 差分でエッジ検出（エッジ部分が明るくなる）
     _snapToPost();
     postCtx.globalCompositeOperation = 'difference';
-    postCtx.drawImage(renderCvs, offset, offset);
+    _drawShifted(postCtx, renderCvs, W, H, offset, offset);
     postCtx.globalCompositeOperation = 'source-over';
     // グレースケール + コントラスト強化 + 反転 → 白地に黒い線
     chCtx.clearRect(0, 0, W, H);
@@ -977,9 +995,9 @@ function _applyFilters2D(W, H, m, _maskClipOk) {
     const offset = Math.round(1 + t * 2);
     _snapToPost();
     postCtx.globalCompositeOperation = 'screen';
-    postCtx.drawImage(renderCvs, offset, offset);
+    _drawShifted(postCtx, renderCvs, W, H, offset, offset);
     postCtx.globalCompositeOperation = 'difference';
-    postCtx.drawImage(renderCvs, -offset, -offset);
+    _drawShifted(postCtx, renderCvs, W, H, -offset, -offset);
     postCtx.globalCompositeOperation = 'source-over';
     chCtx.clearRect(0, 0, W, H);
     chCtx.filter = 'brightness(2) invert(1) grayscale(1)';
@@ -1001,7 +1019,7 @@ function _applyFilters2D(W, H, m, _maskClipOk) {
     const offset = Math.round(1 + t * 2);
     _snapToPost();
     postCtx.globalCompositeOperation = 'difference';
-    postCtx.drawImage(renderCvs, offset, offset);
+    _drawShifted(postCtx, renderCvs, W, H, offset, offset);
     postCtx.globalCompositeOperation = 'source-over';
     chCtx.clearRect(0, 0, W, H);
     chCtx.filter = `grayscale(1) brightness(${1.5 + t * 0.5})`;

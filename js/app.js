@@ -45,7 +45,10 @@ document.getElementById('screenshotBtn').addEventListener('click', () => {
   sCtx.drawImage(rainOverlay, 0, 0, shot.width, shot.height);  // 雨ガラスオーバーレイ（WebGL。4K 級では半分の解像度なので拡大して重ねる）
   sCtx.filter = 'none';
 
-  // シネマバー（barsOverlay の CSS background をキャンバスで再現）
+  // overlayCanvas（スマホ枠・メガネ枠・マスクボーダー）CSS filter 対象外
+  sCtx.drawImage(overlayCanvas, 0, 0);
+
+  // シネマバー（barsOverlay の CSS background をキャンバスで再現。枠より手前）
   if (!effectsHidden) {
     const barsAmt = parseFloat(elFilterBars.value);
     if (barsAmt > 0) {
@@ -56,9 +59,6 @@ document.getElementById('screenshotBtn').addEventListener('click', () => {
       sCtx.fillRect(0, shot.height - barH, shot.width, barH);
     }
   }
-
-  // overlayCanvas（スマホ枠・メガネ枠・マスクボーダー）CSS filter 対象外
-  sCtx.drawImage(overlayCanvas, 0, 0);
 
   shot.toBlob(blob => {
     const url = URL.createObjectURL(blob);

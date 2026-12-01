@@ -120,24 +120,24 @@ void main() {
     else             { r = c * (1.0 - uBloomA * bl.a + uBloomA * bl.rgb); APPLY(9); }
   } else if (uFirst == 11 && on(11)) {
     // 鉛筆: ずらした自分との差分 → グレー化・明るさ・コントラスト・反転 → 乗算
-    ivec2 q = ip - ivec2(int(uPencil.x));
-    vec3 post = inb(q) ? abs(c - F(q)) : c;
+    ivec2 q = clamp(ip - ivec2(int(uPencil.x)), ivec2(0), ivec2(uSize) - 1); // 端は端の画素を複製
+    vec3 post = abs(c - F(q));
     vec3 g = cl(grayF(post)); g = cl(g * 3.0); g = cl(contrastF(g, uPencil.y)); g = 1.0 - g;
     r = mix(c, c * g, uPencil.z);
     APPLY(11);
   } else if (uFirst == 12 && on(12)) {
     // エンボス: 右下にずらした自分をスクリーン、左上にずらした自分との差分 → 明るさ・反転・グレー化
     int off = int(uEmboss.x);
-    vec3 post = c;
-    ivec2 q1 = ip - ivec2(off); if (inb(q1)) post = screenB(post, F(q1));
-    ivec2 q2 = ip + ivec2(off); if (inb(q2)) post = abs(post - F(q2));
+    ivec2 q1 = clamp(ip - ivec2(off), ivec2(0), ivec2(uSize) - 1); // 端は端の画素を複製
+    ivec2 q2 = clamp(ip + ivec2(off), ivec2(0), ivec2(uSize) - 1);
+    vec3 post = abs(screenB(c, F(q1)) - F(q2));
     vec3 g = cl(post * 2.0); g = 1.0 - g; g = grayF(g);
     r = mix(c, g, uEmboss.y);
     APPLY(12);
   } else if (uFirst == 13 && on(13)) {
     // 黒板: ずらした自分との差分 → グレー化・明るさ
-    ivec2 q = ip - ivec2(int(uChalk.x));
-    vec3 post = inb(q) ? abs(c - F(q)) : c;
+    ivec2 q = clamp(ip - ivec2(int(uChalk.x)), ivec2(0), ivec2(uSize) - 1); // 端は端の画素を複製
+    vec3 post = abs(c - F(q));
     vec3 g = cl(grayF(post)); g = cl(g * uChalk.y);
     r = mix(c, g, uChalk.z);
     APPLY(13);

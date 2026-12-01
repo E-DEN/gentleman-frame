@@ -99,6 +99,12 @@
       width: 100%;
       overflow: hidden;
     }
+    /* 角丸の切り抜きを子要素ごとではなく videoArea 全体に1回だけ掛ける。
+       子ごとだと、角の縁の半透明ピクセルで下の映像がレターボックスの黒を透かして明るい線になる */
+    .canvas-wrap:not(:fullscreen):not(.actual-size) #videoArea {
+      border-radius: 14px;
+      clip-path: inset(0 round 14px);
+    }
     #mainCanvas {
       display: block;
       background: var(--bg);
