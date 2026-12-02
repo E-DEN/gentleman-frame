@@ -85,7 +85,29 @@ export async function _applyCompositeT(T) {
   }
 }
 
+// 読み込んである動画がすべて最後まで再生し終えている（シークが一番うしろ）か
+function _atEnd() {
+  const vs = [0, 1].filter(i => loaded[i] && mediaType[i] === 'video' && vid[i].duration);
+  return vs.length > 0 && vs.every(i => vid[i].ended || vid[i].currentTime >= vid[i].duration - 0.05);
+}
+
+// すべての動画が再生し終えたら、一時停止ボタンを再生に戻す（次に押すと頭から再生する）
+export function syncEnded() {
+  _cancelResync();
+  _playDelayTimers.forEach(t => clearTimeout(t));
+  _playDelayTimers.length = 0;
+  setCompositeLastRaf(null);
+  setCompositeSeekPending(false);
+  [0, 1].forEach(i => { if (mediaType[i] === 'video') vid[i].pause(); });
+  setPlaying(false);
+}
+vid.forEach(v => v.addEventListener('ended', () => {
+  if (state.playing && _atEnd()) syncEnded();
+}));
+
 export async function syncPlay() {
+  // 最後まで再生し終えた位置から再生するときは、頭から。オフセットを考慮して両方をシークし直してから同時に再生する
+  if (_atEnd()) setCompositeT(0);
   setPlaying(true);
   _showPlayFlash(true);
   const [o1, o2] = _getOffsets();
