@@ -184,11 +184,10 @@ function _mUpdateSlide(ghostMidY) {
     }
   }
 
-  // --- 「新しいフォルダ」ボタンへのドロップターゲット（ルートプリセットのみ） ---
-  const srcIsRootPreset = !srcIsFolder && _mSrcContainerEl === null;
+  // --- 「新しいフォルダ」ボタンへのドロップターゲット（フォルダ以外のプリセット） ---
   const addFolderBtn = document.getElementById('presetAddFolderBtn');
   let newAddFolderTarget = false;
-  if (srcIsRootPreset && addFolderBtn) {
+  if (!srcIsFolder && addFolderBtn) {
     const r = addFolderBtn.getBoundingClientRect();
     newAddFolderTarget = refY >= r.top && refY <= r.bottom
       && ghostMidY - _mDraggedH / 2 <= r.bottom && ghostMidY + _mDraggedH / 2 >= r.top;
