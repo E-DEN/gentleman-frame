@@ -646,6 +646,16 @@ function _setFolderIcon(header, open) {
   lucide.createIcons();
 }
 
+// 動画のファイル名（保存してある名前、なければ URL の末尾）
+function _videoNames(p) {
+  const urlBase = url => { try { return decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || url); } catch { return url; } };
+  const isIwara = url => /iwara\.(?:tv|ai)\/video\//.test(url || '');
+  const name = si => p.data[`vid${si}Name`] || (p.data[`vid${si}Url`] && !isIwara(p.data[`vid${si}Url`]) ? urlBase(p.data[`vid${si}Url`]) : '');
+  return [name(0), name(1)];
+}
+// 検索の対象: 名前・動画のファイル名・（フォルダ内なら）フォルダ名
+const _searchText = (p, folderName) => `${p.name} ${_videoNames(p).join(' ')} ${folderName}`;
+
 // 絞り込み中に手動で開閉したフォルダの状態（フォルダ名 → 見えているか）。プリセットの読込などで一覧を描き直しても保つ
 const _folderTemp = new Map();
 
@@ -657,17 +667,25 @@ export function applyPresetFilter(keepFolders = false) {
   const active = groups.length > 0;
   document.getElementById('presetSearchClear').style.display = input.value ? '' : 'none';
   list.classList.toggle('preset-filtering', active);
+  // 検索の対象は保存されている最新のデータから作る（名前の変更は一覧を描き直さないため）
+  const data = loadPresets();
+  const text = new Map(), folderNames = new Map();
+  let curFolder = '';
+  data.forEach((p, i) => {
+    if (p.type === 'folder') { curFolder = p.name; folderNames.set(i, p.name); text.set(i, _normSearch(p.name)); }
+    else text.set(i, _normSearch(_searchText(p, curFolder)));
+  });
   // 検索語が変わるたびに、フォルダの開閉は保存されている状態に戻す（絞り込み中の手動開閉は一時的なもの）
   if (!keepFolders || !active) _folderTemp.clear();
   list.querySelectorAll('.preset-folder').forEach(f => {
     const ch = f.querySelector('.preset-folder-children');
     const collapsed = ch.classList.contains('collapsed');
-    const show = _folderTemp.get(f.dataset.search) ?? true;
+    const show = _folderTemp.get(folderNames.get(+f.dataset.idx)) ?? true;
     ch.classList.toggle('filter-open', active && collapsed && show);
     ch.classList.toggle('filter-closed', active && !collapsed && !show);
     _setFolderIcon(f.querySelector('.preset-folder-header'), _folderShown(ch));
   });
-  const hit = el => !active || _searchHit(groups, el.dataset.search || '');
+  const hit = el => !active || _searchHit(groups, text.get(+el.dataset.idx) || '');
   let total = 0, shown = 0;
   // 中身の検索対象にはフォルダ名も入れてあるので、フォルダ名に一致すれば中身がすべて残る。中身が 1 つでも残ればフォルダも見せる
   list.querySelectorAll('.preset-folder').forEach(f => {
@@ -737,11 +755,8 @@ export function renderPresets() {
   const firstFolderIdx = folderSections.length > 0 ? folderSections[0].folderIdx : -1;
   const rootInsertIdx = firstFolderIdx !== -1 ? firstFolderIdx : list.length;
 
-  const presetItemHTML = (p, i, isChild, folderName = '') => {
-    const _urlBase = url => { try { return decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || url); } catch { return url; } };
-    const _isIwara = url => /iwara\.(?:tv|ai)\/video\//.test(url || '');
-    const n0 = p.data.vid0Name || (p.data.vid0Url && !_isIwara(p.data.vid0Url) ? _urlBase(p.data.vid0Url) : '');
-    const n1 = p.data.vid1Name || (p.data.vid1Url && !_isIwara(p.data.vid1Url) ? _urlBase(p.data.vid1Url) : '');
+  const presetItemHTML = (p, i, isChild) => {
+    const [n0, n1] = _videoNames(p);
     let fileHint = '';
     if (n0 || n1) {
       const lines = [[n0, 0], [n1, 1]].filter(([n]) => n)
@@ -758,9 +773,7 @@ export function renderPresets() {
       fileHint = `<span class="preset-item-files"><span class="preset-file-line"><span class="pname-inner">${t('preset-no-video')}</span></span></span>`;
     }
     const isActive = i === _activePresetIdx;
-    // 検索の対象: 名前・動画のファイル名・（フォルダ内なら）フォルダ名
-    const haystack = _normSearch(`${p.name} ${n0} ${n1} ${folderName}`);
-    return `<div class="preset-item${isChild ? ' preset-item-child' : ''}${isActive ? ' preset-item--active' : ''}" data-idx="${i}" data-search="${_esc(haystack)}" tabindex="0">
+    return `<div class="preset-item${isChild ? ' preset-item-child' : ''}${isActive ? ' preset-item--active' : ''}" data-idx="${i}" tabindex="0">
         <span class="preset-drag-handle"><i data-lucide="grip-vertical"></i></span>
         <div class="preset-item-info" data-idx="${i}">
           <span class="preset-item-name"><span class="pname-inner">${_esc(p.name)}</span></span>
@@ -781,7 +794,7 @@ export function renderPresets() {
 
   folderSections.forEach(({ folder, folderIdx, children }) => {
     html += dz(folderIdx);
-    html += `<div class="preset-folder" data-idx="${folderIdx}" data-search="${_esc(_normSearch(folder.name))}">
+    html += `<div class="preset-folder" data-idx="${folderIdx}">
       <div class="preset-folder-header" data-idx="${folderIdx}">
         <span class="preset-drag-handle"><i data-lucide="grip-vertical"></i></span>
         <span class="preset-folder-toggle"><i data-lucide="${folder.open !== false ? 'chevron-down' : 'chevron-right'}"></i></span>
@@ -795,7 +808,7 @@ export function renderPresets() {
       <div class="preset-folder-children${folder.open === false ? ' collapsed' : ''}">`;
     children.forEach(({ item, idx }) => {
       html += dz(idx);
-      html += presetItemHTML(item, idx, true, folder.name);
+      html += presetItemHTML(item, idx, true);
     });
     const lastChildIdx = children.length > 0 ? children[children.length - 1].idx + 1 : folderIdx + 1;
     html += dz(lastChildIdx);
@@ -836,7 +849,7 @@ export function renderPresets() {
         const cl = children.classList;
         cl.toggle(cl.contains('collapsed') ? 'filter-open' : 'filter-closed');
         _setFolderIcon(header, _folderShown(children));
-        _folderTemp.set(header.closest('.preset-folder').dataset.search, _folderShown(children));
+        _folderTemp.set(loadPresets()[idx]?.name, _folderShown(children));
         return;
       }
       const isCollapsed = children.classList.toggle('collapsed');
