@@ -612,6 +612,57 @@ function _presetStatusMsg(msg, ok = true) {
   showToast(msg, ok ? 'ok' : 'err');
 }
 
+// --- プリセット検索 ---
+// スペース区切りは AND、| または OR は OR、先頭の - は除外、"..." はスペースを含む 1 語。
+// 大文字小文字・全角半角・ひらがなカタカナは区別しない
+const _normSearch = s => String(s ?? '').normalize('NFKC').toLowerCase()
+  .replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+function _parseSearch(q) {
+  const groups = [[]];
+  const re = /"([^"]*)"|(\|)|([^\s|]+)/g;
+  let m;
+  while ((m = re.exec(q))) {
+    if (m[2] || m[3] === 'OR') { groups.push([]); continue; }
+    let w = m[1] ?? m[3], neg = false;
+    if (m[3] && w.length > 1 && w[0] === '-') { neg = true; w = w.slice(1); }
+    w = _normSearch(w);
+    if (w) groups[groups.length - 1].push({ w, neg });
+  }
+  return groups.filter(g => g.length);
+}
+const _searchHit = (groups, hay) => groups.some(g => g.every(t => hay.includes(t.w) !== t.neg));
+
+export function applyPresetFilter() {
+  const input = document.getElementById('presetSearchInput');
+  const list = document.getElementById('presetList');
+  if (!input || !list) return;
+  const groups = _parseSearch(input.value);
+  const active = groups.length > 0;
+  document.getElementById('presetSearchClear').style.display = input.value ? '' : 'none';
+  list.classList.toggle('preset-filtering', active);
+  const hit = el => !active || _searchHit(groups, el.dataset.search || '');
+  let total = 0, shown = 0;
+  // 中身の検索対象にはフォルダ名も入れてあるので、フォルダ名に一致すれば中身がすべて残る。中身が 1 つでも残ればフォルダも見せる
+  list.querySelectorAll('.preset-folder').forEach(f => {
+    let anyChild = false;
+    const kids = f.querySelectorAll('.preset-item');
+    kids.forEach(it => {
+      const v = hit(it);
+      it.classList.toggle('preset-filter-hidden', !v);
+      total++; if (v) { anyChild = true; shown++; }
+    });
+    const fv = anyChild || (kids.length === 0 && hit(f));
+    f.classList.toggle('preset-filter-hidden', !fv);
+    total++; if (fv) shown++;
+  });
+  list.querySelectorAll(':scope > .preset-item').forEach(it => {
+    const v = hit(it);
+    it.classList.toggle('preset-filter-hidden', !v);
+    total++; if (v) shown++;
+  });
+  document.getElementById('presetSearchNone').style.display = active && total > 0 && shown === 0 ? '' : 'none';
+}
+
 // --- renderPresets ---
 export function renderPresets() {
   const list = loadPresets();
@@ -638,6 +689,7 @@ export function renderPresets() {
 
   if (list.length === 0) {
     el.innerHTML = `<div class="preset-empty">${t('preset-empty')}</div>`;
+    applyPresetFilter();
     _bindPresetAddBtn();
     return;
   }
@@ -658,7 +710,7 @@ export function renderPresets() {
   const firstFolderIdx = folderSections.length > 0 ? folderSections[0].folderIdx : -1;
   const rootInsertIdx = firstFolderIdx !== -1 ? firstFolderIdx : list.length;
 
-  const presetItemHTML = (p, i, isChild) => {
+  const presetItemHTML = (p, i, isChild, folderName = '') => {
     const _urlBase = url => { try { return decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || url); } catch { return url; } };
     const _isIwara = url => /iwara\.(?:tv|ai)\/video\//.test(url || '');
     const n0 = p.data.vid0Name || (p.data.vid0Url && !_isIwara(p.data.vid0Url) ? _urlBase(p.data.vid0Url) : '');
@@ -679,7 +731,9 @@ export function renderPresets() {
       fileHint = `<span class="preset-item-files"><span class="preset-file-line"><span class="pname-inner">${t('preset-no-video')}</span></span></span>`;
     }
     const isActive = i === _activePresetIdx;
-    return `<div class="preset-item${isChild ? ' preset-item-child' : ''}${isActive ? ' preset-item--active' : ''}" data-idx="${i}" tabindex="0">
+    // 検索の対象: 名前・動画のファイル名・（フォルダ内なら）フォルダ名
+    const haystack = _normSearch(`${p.name} ${n0} ${n1} ${folderName}`);
+    return `<div class="preset-item${isChild ? ' preset-item-child' : ''}${isActive ? ' preset-item--active' : ''}" data-idx="${i}" data-search="${_esc(haystack)}" tabindex="0">
         <span class="preset-drag-handle"><i data-lucide="grip-vertical"></i></span>
         <div class="preset-item-info" data-idx="${i}">
           <span class="preset-item-name"><span class="pname-inner">${_esc(p.name)}</span></span>
@@ -700,7 +754,7 @@ export function renderPresets() {
 
   folderSections.forEach(({ folder, folderIdx, children }) => {
     html += dz(folderIdx);
-    html += `<div class="preset-folder" data-idx="${folderIdx}">
+    html += `<div class="preset-folder" data-idx="${folderIdx}" data-search="${_esc(_normSearch(folder.name))}">
       <div class="preset-folder-header" data-idx="${folderIdx}">
         <span class="preset-drag-handle"><i data-lucide="grip-vertical"></i></span>
         <span class="preset-folder-toggle"><i data-lucide="${folder.open !== false ? 'chevron-down' : 'chevron-right'}"></i></span>
@@ -714,7 +768,7 @@ export function renderPresets() {
       <div class="preset-folder-children${folder.open === false ? ' collapsed' : ''}">`;
     children.forEach(({ item, idx }) => {
       html += dz(idx);
-      html += presetItemHTML(item, idx, true);
+      html += presetItemHTML(item, idx, true, folder.name);
     });
     const lastChildIdx = children.length > 0 ? children[children.length - 1].idx + 1 : folderIdx + 1;
     html += dz(lastChildIdx);
@@ -734,6 +788,7 @@ export function renderPresets() {
 
   el.innerHTML = html;
   lucide.createIcons();
+  applyPresetFilter();
 
   setTimeout(() => {
     requestAnimationFrame(() => {
@@ -1323,6 +1378,29 @@ document.getElementById('presetImportToggleBtn').addEventListener('click', () =>
   row.style.display = open ? '' : 'none';
   if (open) document.getElementById('presetCodeInput').focus();
 });
+
+// 検索欄: ヘッダの検索ボタンで開閉する。閉じるときは絞り込みも解除する
+{
+  const row = document.getElementById('presetSearchRow');
+  const input = document.getElementById('presetSearchInput');
+  const toggleBtn = document.getElementById('presetSearchToggleBtn');
+  const setOpen = open => {
+    row.style.display = open ? '' : 'none';
+    toggleBtn.classList.toggle('active', open);
+    if (open) input.focus();
+    else { input.value = ''; applyPresetFilter(); }
+  };
+  toggleBtn.addEventListener('click', () => setOpen(row.style.display === 'none'));
+  input.addEventListener('input', applyPresetFilter);
+  input.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    if (input.value) { input.value = ''; applyPresetFilter(); } else setOpen(false);
+  });
+  document.getElementById('presetSearchClear').addEventListener('click', () => {
+    input.value = ''; applyPresetFilter(); input.focus();
+  });
+}
 
 // --- プリセット圧縮コーデック ---
 const _B64U = b => {

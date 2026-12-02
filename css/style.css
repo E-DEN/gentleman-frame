@@ -643,6 +643,17 @@
     }
     .url-input:focus { border-color: var(--accent); }
     .url-input.error { border-color: #e5534b; }
+    .url-field { position: relative; flex: 1; min-width: 0; display: flex; }
+    .url-field .url-input { width: 100%; padding-right: 24px; }
+    .url-clear {
+      position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+      display: none; align-items: center; justify-content: center;
+      width: 18px; height: 18px; padding: 0;
+      background: none; border: none; color: var(--text-muted); cursor: pointer;
+    }
+    .url-input:not(:placeholder-shown) + .url-clear { display: inline-flex; }
+    .url-clear:hover { color: var(--text); }
+    .url-clear svg.lucide { width: 12px; height: 12px; }
     .url-input.dnd-over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
     .url-load-btn {
       flex-shrink: 0;
@@ -1639,6 +1650,22 @@
       flex-shrink: 0;
     }
     .preset-item-child { background: var(--surface); }
+    .preset-search-row { display: flex; align-items: center; gap: 6px; padding: 4px 0 2px; }
+    .preset-search-field { position: relative; flex: 1; min-width: 0; display: flex; }
+    .preset-search-field .url-input { width: 100%; padding-right: 24px; }
+    .preset-search-clear {
+      position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; padding: 0;
+      background: none; border: none; color: var(--text-muted); cursor: pointer;
+    }
+    .preset-search-clear:hover { color: var(--text); }
+    .preset-search-clear svg.lucide { width: 12px; height: 12px; }
+    .preset-filter-hidden { display: none !important; }
+    /* 検索中: 閉じているフォルダも開いて見せる。並べ替えはできない */
+    .preset-filtering .preset-folder-children.collapsed { max-height: 2000px; opacity: 1; }
+    .preset-filtering .preset-root-separator { display: none; }
+    .preset-filtering .preset-drag-handle { opacity: 0.3; cursor: default; }
     .preset-action-bar {
       display: flex;
       gap: 5px;

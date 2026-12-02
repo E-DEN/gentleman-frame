@@ -1561,6 +1561,20 @@ document.getElementById('maskResetBtn').addEventListener('click', () => {
   lucide.createIcons();
 });
 
+// --- 動画 URL 欄のクリアボタン ---
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-url-clear]');
+  if (!btn) return;
+  const n = btn.dataset.urlClear;
+  const input = document.getElementById(`urlInput${n}`);
+  const err = document.getElementById(`urlErr${n}`);
+  input.value = '';
+  input.style.borderColor = '';
+  input.classList.remove('error');
+  if (err) err.textContent = '';
+  input.focus();
+});
+
 // --- 動画の入れ替え ---
 export function swapVideos() {
   // 進行中のリシンクをキャンセル（vid[] 入れ替え時に参照が変わるため）

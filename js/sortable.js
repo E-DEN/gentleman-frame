@@ -506,6 +506,7 @@ function _mOnMouseUp() {
   renderPresets();
 }
 function _mOnMouseDown(e) {
+  if (document.getElementById('presetList')?.classList.contains('preset-filtering')) return; // 検索中は並べ替えない
   if (e.target.closest('button')) return;
   if (e.target.closest('[contenteditable]:not([contenteditable="false"])')) return;
   if (e.target.closest('.preset-folder-toggle')) return;

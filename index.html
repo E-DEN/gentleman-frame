@@ -157,7 +157,10 @@
         <div id="videoControls0">
         <div class="url-row">
           <label for="urlInput0" class="url-label">URL</label>
-          <input type="text" class="url-input" id="urlInput0" placeholder="https://www.iwara.tv/video/..." autocomplete="off" spellcheck="false">
+          <div class="url-field">
+            <input type="text" class="url-input" id="urlInput0" placeholder="https://www.iwara.tv/video/..." autocomplete="off" spellcheck="false">
+            <button class="url-clear" data-url-clear="0" data-i18n-title="preset-search-clear" title="クリア" tabindex="-1"><i data-lucide="x"></i></button>
+          </div>
           <button class="url-load-btn" id="urlLoadBtn0" data-i18n="load-btn">読込</button>
         </div>
         <div id="urlErr0" class="url-err"></div>
@@ -209,7 +212,10 @@
         <div id="videoControls1">
         <div class="url-row">
           <label for="urlInput1" class="url-label">URL</label>
-          <input type="text" class="url-input" id="urlInput1" placeholder="https://www.iwara.tv/video/..." autocomplete="off" spellcheck="false">
+          <div class="url-field">
+            <input type="text" class="url-input" id="urlInput1" placeholder="https://www.iwara.tv/video/..." autocomplete="off" spellcheck="false">
+            <button class="url-clear" data-url-clear="1" data-i18n-title="preset-search-clear" title="クリア" tabindex="-1"><i data-lucide="x"></i></button>
+          </div>
           <button class="url-load-btn" id="urlLoadBtn1" data-i18n="load-btn">読込</button>
         </div>
         <div id="urlErr1" class="url-err"></div>
@@ -665,7 +671,7 @@
 
     <!-- プリセット -->
     <div class="card" id="presetCard" data-card-id="preset">
-      <div class="card-title"><span class="card-title-label"><span class="card-toggle"><i data-lucide="chevron-down"></i></span><i data-lucide="bookmark"></i><span data-i18n="preset-title">プリセット</span></span><button class="preset-item-del icon-btn--import" id="presetImportToggleBtn" data-i18n-title="import-code" title="コードをインポート" style="width:22px;height:22px;padding:0"><i data-lucide="log-in"></i></button><button class="preset-item-del icon-btn--copy" id="presetCopyAllBtn" data-i18n-title="copy-all-code" title="コードをコピー" style="width:22px;height:22px;padding:0"><i data-lucide="copy"></i></button><button class="preset-item-del icon-btn--dl" id="presetJsonExportBtn" data-i18n-title="export-json" title="JSONファイルで保存" style="width:22px;height:22px;padding:0"><i data-lucide="download"></i></button></div>
+      <div class="card-title"><span class="card-title-label"><span class="card-toggle"><i data-lucide="chevron-down"></i></span><i data-lucide="bookmark"></i><span data-i18n="preset-title">プリセット</span></span><button class="preset-item-del icon-btn--import" id="presetSearchToggleBtn" data-i18n-title="preset-search-title" title="検索" style="width:22px;height:22px;padding:0"><i data-lucide="search"></i></button><button class="preset-item-del icon-btn--import" id="presetImportToggleBtn" data-i18n-title="import-code" title="コードをインポート" style="width:22px;height:22px;padding:0"><i data-lucide="log-in"></i></button><button class="preset-item-del icon-btn--copy" id="presetCopyAllBtn" data-i18n-title="copy-all-code" title="コードをコピー" style="width:22px;height:22px;padding:0"><i data-lucide="copy"></i></button><button class="preset-item-del icon-btn--dl" id="presetJsonExportBtn" data-i18n-title="export-json" title="JSONファイルで保存" style="width:22px;height:22px;padding:0"><i data-lucide="download"></i></button></div>
       <div class="preset-input-row" id="presetInputRow" style="display:none">
         <textarea class="url-input preset-code-textarea" id="presetCodeInput" data-i18n-ph="preset-code-ph" placeholder="取込コード（gf~…）または JSON を貼り付け" maxlength="65536" autocomplete="off" spellcheck="false" rows="4"></textarea>
         <button class="url-load-btn preset-code-load-btn" id="presetImportBtn" data-i18n="load-btn">読込</button>
@@ -674,7 +680,14 @@
         <button class="preset-action-btn" id="presetAddFolderBtn" data-i18n-title="folder-add-title" title="フォルダを作成"><i data-lucide="folder-plus"></i><span data-i18n="folder-new">新しいフォルダ</span></button>
         <button class="preset-action-btn" id="presetAddBtn" data-i18n-title="preset-add-title" title="プリセットを作成"><i data-lucide="plus"></i><span data-i18n="preset-add-label">新しいプリセット</span></button>
       </div>
+      <div class="preset-search-row" id="presetSearchRow" style="display:none">
+        <div class="preset-search-field">
+          <input type="text" class="url-input" id="presetSearchInput" data-i18n-ph="preset-search-ph" placeholder="検索" autocomplete="off" spellcheck="false">
+          <button class="preset-search-clear" id="presetSearchClear" data-i18n-title="preset-search-clear" title="クリア" style="display:none"><i data-lucide="x"></i></button>
+        </div>
+      </div>
       <div class="preset-list" id="presetList" data-dnd-import></div>
+      <div class="preset-empty" id="presetSearchNone" style="display:none" data-i18n="preset-search-none">一致するプリセットがありません</div>
       <div id="presetDndHint" style="display:none;font-size:11px;color:var(--text-muted);text-align:center;padding:6px 0;pointer-events:none" data-i18n="dnd-hint">JSONファイルをここにドロップ</div>
     </div>
 
