@@ -646,7 +646,10 @@ function _setFolderIcon(header, open) {
   lucide.createIcons();
 }
 
-export function applyPresetFilter() {
+// 絞り込み中に手動で開閉したフォルダの状態（フォルダ名 → 見えているか）。プリセットの読込などで一覧を描き直しても保つ
+const _folderTemp = new Map();
+
+export function applyPresetFilter(keepFolders = false) {
   const input = document.getElementById('presetSearchInput');
   const list = document.getElementById('presetList');
   if (!input || !list) return;
@@ -654,11 +657,14 @@ export function applyPresetFilter() {
   const active = groups.length > 0;
   document.getElementById('presetSearchClear').style.display = input.value ? '' : 'none';
   list.classList.toggle('preset-filtering', active);
-  // 検索のたびに、フォルダの開閉は保存されている状態に戻す（絞り込み中の手動開閉は一時的なもの）
+  // 検索語が変わるたびに、フォルダの開閉は保存されている状態に戻す（絞り込み中の手動開閉は一時的なもの）
+  if (!keepFolders || !active) _folderTemp.clear();
   list.querySelectorAll('.preset-folder').forEach(f => {
     const ch = f.querySelector('.preset-folder-children');
-    ch.classList.remove('filter-closed');
-    ch.classList.toggle('filter-open', active && ch.classList.contains('collapsed'));
+    const collapsed = ch.classList.contains('collapsed');
+    const show = _folderTemp.get(f.dataset.search) ?? true;
+    ch.classList.toggle('filter-open', active && collapsed && show);
+    ch.classList.toggle('filter-closed', active && !collapsed && !show);
     _setFolderIcon(f.querySelector('.preset-folder-header'), _folderShown(ch));
   });
   const hit = el => !active || _searchHit(groups, el.dataset.search || '');
@@ -710,7 +716,7 @@ export function renderPresets() {
 
   if (list.length === 0) {
     el.innerHTML = `<div class="preset-empty">${t('preset-empty')}</div>`;
-    applyPresetFilter();
+    applyPresetFilter(true);
     _bindPresetAddBtn();
     return;
   }
@@ -809,7 +815,7 @@ export function renderPresets() {
 
   el.innerHTML = html;
   lucide.createIcons();
-  applyPresetFilter();
+  applyPresetFilter(true);
 
   setTimeout(() => {
     requestAnimationFrame(() => {
@@ -830,6 +836,7 @@ export function renderPresets() {
         const cl = children.classList;
         cl.toggle(cl.contains('collapsed') ? 'filter-open' : 'filter-closed');
         _setFolderIcon(header, _folderShown(children));
+        _folderTemp.set(header.closest('.preset-folder').dataset.search, _folderShown(children));
         return;
       }
       const isCollapsed = children.classList.toggle('collapsed');
@@ -1417,7 +1424,7 @@ document.getElementById('presetImportToggleBtn').addEventListener('click', () =>
     else { input.value = ''; applyPresetFilter(); }
   };
   toggleBtn.addEventListener('click', () => setOpen(row.style.display === 'none'));
-  input.addEventListener('input', applyPresetFilter);
+  input.addEventListener('input', () => applyPresetFilter());
   input.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     e.stopPropagation();
