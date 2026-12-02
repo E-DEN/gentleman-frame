@@ -1662,10 +1662,11 @@
     .preset-search-clear:hover { color: var(--text); }
     .preset-search-clear svg.lucide { width: 12px; height: 12px; }
     .preset-filter-hidden { display: none !important; }
-    /* 検索中: 閉じているフォルダも開いて見せる。並べ替えはできない */
-    .preset-filtering .preset-folder-children.collapsed { max-height: 2000px; opacity: 1; }
+    /* 検索中: 閉じているフォルダも開いて見せる（フォルダの開閉は一時的に可能）。並べ替えはできず、フォルダへの移動だけできる */
+    .preset-filtering .preset-folder-children.collapsed.filter-open { max-height: 2000px; opacity: 1; }
+    .preset-filtering .preset-folder-children.filter-closed { max-height: 0; opacity: 0; }
     .preset-filtering .preset-root-separator { display: none; }
-    .preset-filtering .preset-drag-handle { opacity: 0.3; cursor: default; }
+    body.preset-dragging .preset-filtering .preset-folder.preset-filter-hidden { display: flex !important; }
     .preset-action-bar {
       display: flex;
       gap: 5px;

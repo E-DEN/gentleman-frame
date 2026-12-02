@@ -632,6 +632,20 @@ function _parseSearch(q) {
 }
 const _searchHit = (groups, hay) => groups.some(g => g.every(t => hay.includes(t.w) !== t.neg));
 
+// フォルダが今見えているか。絞り込み中は一時的な状態（filter-open / filter-closed）を優先する
+function _folderShown(children) {
+  const c = children.classList;
+  return c.contains('collapsed') ? c.contains('filter-open') : !c.contains('filter-closed');
+}
+function _setFolderIcon(header, open) {
+  const span = header && header.querySelector('.preset-folder-toggle');
+  if (!span) return;
+  const name = open ? 'chevron-down' : 'chevron-right';
+  if (span.querySelector(`[data-lucide="${name}"]`)) return;
+  span.innerHTML = `<i data-lucide="${name}"></i>`;
+  lucide.createIcons();
+}
+
 export function applyPresetFilter() {
   const input = document.getElementById('presetSearchInput');
   const list = document.getElementById('presetList');
@@ -640,6 +654,13 @@ export function applyPresetFilter() {
   const active = groups.length > 0;
   document.getElementById('presetSearchClear').style.display = input.value ? '' : 'none';
   list.classList.toggle('preset-filtering', active);
+  // 検索のたびに、フォルダの開閉は保存されている状態に戻す（絞り込み中の手動開閉は一時的なもの）
+  list.querySelectorAll('.preset-folder').forEach(f => {
+    const ch = f.querySelector('.preset-folder-children');
+    ch.classList.remove('filter-closed');
+    ch.classList.toggle('filter-open', active && ch.classList.contains('collapsed'));
+    _setFolderIcon(f.querySelector('.preset-folder-header'), _folderShown(ch));
+  });
   const hit = el => !active || _searchHit(groups, el.dataset.search || '');
   let total = 0, shown = 0;
   // 中身の検索対象にはフォルダ名も入れてあるので、フォルダ名に一致すれば中身がすべて残る。中身が 1 つでも残ればフォルダも見せる
@@ -805,9 +826,14 @@ export function renderPresets() {
       if (e.target.closest('[contenteditable]:not([contenteditable="false"])')) return;
       const idx = +header.dataset.idx;
       const children = header.nextElementSibling;
+      if (el.classList.contains('preset-filtering')) {
+        const cl = children.classList;
+        cl.toggle(cl.contains('collapsed') ? 'filter-open' : 'filter-closed');
+        _setFolderIcon(header, _folderShown(children));
+        return;
+      }
       const isCollapsed = children.classList.toggle('collapsed');
-      const icon = header.querySelector('.preset-folder-toggle i');
-      if (icon) { icon.setAttribute('data-lucide', isCollapsed ? 'chevron-right' : 'chevron-down'); lucide.createIcons(); }
+      _setFolderIcon(header, !isCollapsed);
       const list2 = loadPresets();
       if (list2[idx]) { list2[idx].open = !isCollapsed; savePresets(list2); }
     });

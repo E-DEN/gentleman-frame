@@ -29,6 +29,7 @@ let _mSrcIsFolder    = false;  // ドラッグ元がフォルダか（_mStartDra
 let _mPending        = null;
 const _M_THRESHOLD   = 5;
 let _mRafId          = null;   // mousemove スロットル用 requestAnimationFrame ID
+let _mFilterMode     = false;  // 検索中のドラッグ: 並べ替えはせず、フォルダへの移動だけ行う
 
 function _mGetRootUnits() {
   const list = document.getElementById('presetList');
@@ -150,12 +151,12 @@ function _mUpdateSlide(ghostMidY) {
       const hdr = folder.querySelector('.preset-folder-header');
       if (!hdr || +hdr.dataset.idx === _mDragSrcIdx) return;
       const r = hdr.getBoundingClientRect();
-      if (refY >= r.top && refY <= r.bottom) newFolderTarget = hdr;
+      if (refY >= r.top && refY <= r.bottom && r.height > 0) newFolderTarget = hdr;
     });
   }
 
   // --- コンテナ検出（子エリア; ヘッダーホバー中はスキップ） ---
-  if (!srcIsFolder) {
+  if (!srcIsFolder && !_mFilterMode) {
     const newContainer = newFolderTarget ? null : _mDetectContainer(refY);
     if (newContainer !== _mCurContainer) {
       _mSwitchContainer(newContainer, refY);
@@ -171,7 +172,7 @@ function _mUpdateSlide(ghostMidY) {
       _mFolderTarget.classList.add('drag-over');
       // 閉じているフォルダなら一定時間後に自動展開
       const _fc = _mFolderTarget.nextElementSibling;
-      if (_fc?.classList.contains('collapsed')) {
+      if (_fc?.classList.contains('collapsed') && !_mFilterMode) {
         _mFolderHoverTimer = setTimeout(() => {
           _mOpenFolder(_mFolderTarget);
           _mFolderHoverTimer = null;
@@ -329,6 +330,7 @@ function _mCleanup() {
   _mLastRefY       = 0;
   _mSrcOrigMidY    = 0;
   _mSrcContainerEl = null;
+  _mFilterMode     = false;
 }
 function _mApplyDrop() {
   if (_mFolderTarget) {
@@ -336,18 +338,20 @@ function _mApplyDrop() {
     const folderIdx = +_mFolderTarget.dataset.idx;
     const list2 = loadPresets();
     const src = list2[_mDragSrcIdx];
+    const folder = list2[folderIdx];
     if (src?.type !== 'folder') {
       let insertAt = folderIdx + 1;
       while (insertAt < list2.length && list2[insertAt].type !== 'folder') insertAt++;
       const [moved] = list2.splice(_mDragSrcIdx, 1);
       if (insertAt > _mDragSrcIdx) insertAt--;
       list2.splice(insertAt, 0, moved);
-      list2[folderIdx].open = true; // ドロップ後にフォルダを開く
+      folder.open = true; // ドロップ後にフォルダを開く
       savePresets(list2);
       return insertAt; // 移動後の新インデックス
     }
     return null;
   }
+  if (_mFilterMode) return null; // 検索中はフォルダ以外へのドロップでは何も変えない
   const insertAt = _mCalcInsertAt();
   const list2 = loadPresets();
   const src = list2[_mDragSrcIdx];
@@ -382,9 +386,12 @@ function _mStartDrag(pending) {
   _mCurContainer = closestFolderChildren ? unit.closest('.preset-folder') : null;
 
   _mSrcIsFolder = loadPresets()[_mDragSrcIdx]?.type === 'folder';
+  _mFilterMode = !!document.getElementById('presetList')?.classList.contains('preset-filtering');
   const srcIsFolder2 = _mSrcIsFolder;
   let initSibs;
-  if (_mCurContainer) {
+  if (_mFilterMode) {
+    initSibs = [];
+  } else if (_mCurContainer) {
     initSibs = _mGetFolderItems(_mCurContainer);
   } else if (srcIsFolder2) {
     initSibs = _mGetRootUnits();
@@ -506,12 +513,13 @@ function _mOnMouseUp() {
   renderPresets();
 }
 function _mOnMouseDown(e) {
-  if (document.getElementById('presetList')?.classList.contains('preset-filtering')) return; // 検索中は並べ替えない
+  const filtering = document.getElementById('presetList')?.classList.contains('preset-filtering');
   if (e.target.closest('button')) return;
   if (e.target.closest('[contenteditable]:not([contenteditable="false"])')) return;
   if (e.target.closest('.preset-folder-toggle')) return;
   if (e.target.closest('input, select, textarea')) return;
   const folderHeader = e.target.closest('.preset-folder-header');
+  if (filtering && folderHeader) return; // 検索中はフォルダの移動はしない
   const draggedUnit  = folderHeader
     ? folderHeader.closest('.preset-folder')
     : e.target.closest('.preset-item');
