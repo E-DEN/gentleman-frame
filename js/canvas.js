@@ -210,9 +210,9 @@ export function _applyMaskFromPm(pm, cw, ch) {
 }
 
 // 処理解像度の上限（短辺のピクセル数。0 = 元の解像度のまま）。GPU が足りないとき（ゲームと同時に使うときなど）に下げる。
-// 下限は 720。保存はこの端末のブラウザ（localStorage）。プリセットには含めない
+// 下限は 240。保存はこの端末のブラウザ（localStorage）。プリセットには含めない
 const _BUF_CAP_KEY = 'gf-buf-cap';
-const BUF_CAP_MIN = 720;
+const BUF_CAP_MIN = 240;
 const _normCap = v => (v > 0 ? Math.max(BUF_CAP_MIN, Math.round(v)) : 0);
 export let _bufCap = _normCap(parseInt(localStorage.getItem(_BUF_CAP_KEY) || '0', 10) || 0);
 let _nativeW = 0, _nativeH = 0; // 読み込んだ背景の元の大きさ（上限を変えたとき、同じ元の大きさから計算し直す）

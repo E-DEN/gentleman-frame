@@ -1079,7 +1079,7 @@ _renderCustomFQP();
 // --- 処理解像度の上限 ---
 // 内部の処理（合成・フィルター・雨）の短辺をここまでに抑える。GPU が足りないときに下げる。
 // 選べるのは元の動画の解像度まで（右端 = 元の解像度）。1080p の動画で 4K は選べない
-const _CAP_STEPS = [720, 1080, 1440, 2160];
+const _CAP_STEPS = [240, 360, 480, 720, 1080, 1440, 2160];
 const _elBufCap = document.getElementById('bufCap');
 const _elBufCapVal = document.getElementById('bufCapVal');
 let _capOpts = [];
