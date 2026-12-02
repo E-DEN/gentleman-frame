@@ -565,6 +565,12 @@ export function _cancelResync() {
   ++_resyncGen; // in-flight の _doResync を無効化
   _clearStallHold();
 }
+// 再生を始めた直後（前景の立ち上がりが遅れやすい）は、早めに確認して 1 コマ程度のずれも直す
+export function _scheduleTightResync() {
+  _rsTight = 3;
+  _lastWaitAt = performance.now() - (_RS_SETTLE - 600);
+  _scheduleResync(600);
+}
 // 両方の動画が再生できる状態になるまで待つ（シーク後に再生を始めて、すぐ止まるのを防ぐ）
 function _waitPlayable(timeout) {
   return new Promise(res => {
@@ -713,10 +719,7 @@ export async function resumeAfterHidden() {
       vid[i].play().catch(() => {});
     }
   });
-  _rsTight = 3;
-  // 再生の立ち上がりで前景が遅れやすいので、最初の確認は早めにする（0.6 秒後）
-  _lastWaitAt = performance.now() - (_RS_SETTLE - 600);
-  _scheduleResync(600);
+  _scheduleTightResync();
 }
 window.addEventListener('focus', () => {
   if (state.playing) _scheduleResync(80);

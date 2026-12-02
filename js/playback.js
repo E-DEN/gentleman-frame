@@ -5,7 +5,7 @@ import {
   vid, mediaType, loaded,
   _compositeT, _playDelayTimers,
   setCompositeT, setCompositeLastRaf, setCompositeSeekPending,
-  _scheduleResync, _cancelResync, _clearStallHold,
+  _scheduleTightResync, _cancelResync, _clearStallHold,
   elPlayBtn,
   _getOffsets,
 } from './canvas.js';
@@ -81,7 +81,7 @@ export async function _applyCompositeT(T) {
     }
   });
   if (hasPrimary && hasSecondary) {
-    _scheduleResync(80);
+    _scheduleTightResync();
   }
 }
 
@@ -135,7 +135,7 @@ export async function syncPlay() {
       }
     });
     if (loaded[0] && loaded[1] && mediaType[0] === 'video' && mediaType[1] === 'video') {
-      _scheduleResync(30);
+      _scheduleTightResync();
     }
   } else {
     await _applyCompositeT(_compositeT);
