@@ -30,14 +30,17 @@ let _mPending        = null;
 const _M_THRESHOLD   = 5;
 let _mRafId          = null;   // mousemove スロットル用 requestAnimationFrame ID
 let _mFilterMode     = false;  // 検索中のドラッグ: 並べ替えはせず、フォルダへの移動だけ行う
+let _mGroupEls       = [];     // Ctrl+クリックで選択したプリセットをまとめてドラッグ中のとき、ドラッグ元以外の要素
+let _mGroupIdx       = [];     // まとめてドラッグ中の全プリセット（ドラッグ元を含む）の配列インデックス（昇順）
+let _mGroupMap       = null;   // まとめて移動した後の「移動前 idx → 移動後 idx」
 
 function _mGetRootUnits() {
   const list = document.getElementById('presetList');
-  return list ? [...list.querySelectorAll(':scope > .preset-item, :scope > .preset-folder, :scope > .preset-root-separator')] : [];
+  return list ? [...list.querySelectorAll(':scope > .preset-item, :scope > .preset-folder, :scope > .preset-root-separator')].filter(u => !u.classList.contains('dnd-group-hidden')) : [];
 }
 function _mGetFolderItems(folderEl) {
   const cont = folderEl?.querySelector('.preset-folder-children');
-  return cont ? [...cont.querySelectorAll(':scope > .preset-item')] : [];
+  return cont ? [...cont.querySelectorAll(':scope > .preset-item')].filter(u => !u.classList.contains('dnd-group-hidden')) : [];
 }
 // ドラッグ中にフォルダを開く（DOM更新 + データ保存）
 function _mOpenFolder(hdr) {
@@ -331,11 +334,47 @@ function _mCleanup() {
   _mSrcOrigMidY    = 0;
   _mSrcContainerEl = null;
   _mFilterMode     = false;
+  _mGroupEls.forEach(el => el.classList.remove('dnd-group-hidden'));
+  if (_mGroupEls.length) document.getElementById('presetList').style.minHeight = '';
+  _mGroupEls = []; _mGroupIdx = [];
+}
+// Ctrl+クリックによる複数選択
+function _mRemapActive(oldList, newList) {
+  const cur = oldList[_activePresetIdx];
+  const na = cur ? newList.indexOf(cur) : -1;
+  if (na >= 0 && na !== _activePresetIdx) {
+    if (_f2Target?.type === 'preset' && _f2Target.idx === _activePresetIdx) setF2Target({ type: 'preset', idx: na });
+    setActivePresetIdx(na);
+  }
+}
+export function clearPresetSelection() {
+  document.querySelectorAll('#presetList .preset-selected').forEach(el => el.classList.remove('preset-selected'));
+}
+// 選択したプリセットをまとめて動かす。insertAt は移動前のフラットな配列上の挿入位置、folderIdx 指定時はそのフォルダの末尾
+function _mApplyGroupDrop(insertAt, folderIdx = null) {
+  const list2 = loadPresets();
+  const before = JSON.stringify(list2);
+  const objs = _mGroupIdx.map(i => list2[i]);
+  const rest = list2.filter(p => !objs.includes(p));
+  if (folderIdx !== null) {
+    const fi = rest.indexOf(list2[folderIdx]);
+    let j = fi + 1;
+    while (j < rest.length && rest[j].type !== 'folder') j++;
+    rest.splice(j, 0, ...objs);
+    list2[folderIdx].open = true;
+  } else {
+    rest.splice(insertAt - _mGroupIdx.filter(i => i < insertAt).length, 0, ...objs);
+  }
+  if (JSON.stringify(rest) === before) return false;
+  _mGroupMap = new Map(list2.map((p, i) => [i, rest.indexOf(p)]));
+  savePresets(rest);
+  return true;
 }
 function _mApplyDrop() {
   if (_mFolderTarget) {
     // 閉じた/空のフォルダ末尾へドロップ
     const folderIdx = +_mFolderTarget.dataset.idx;
+    if (_mGroupIdx.length) { _mApplyGroupDrop(0, folderIdx); return null; }
     const list2 = loadPresets();
     const src = list2[_mDragSrcIdx];
     const folder = list2[folderIdx];
@@ -353,6 +392,7 @@ function _mApplyDrop() {
   }
   if (_mFilterMode) return null; // 検索中はフォルダ以外へのドロップでは何も変えない
   const insertAt = _mCalcInsertAt();
+  if (_mGroupIdx.length) { _mApplyGroupDrop(insertAt); return null; }
   const list2 = loadPresets();
   const src = list2[_mDragSrcIdx];
   let srcEnd = _mDragSrcIdx + 1;
@@ -374,19 +414,35 @@ function _mApplyDrop() {
 }
 // 移動閾値を超えた時点で一度だけ呼ばれる — ドラッグモードに確定
 function _mStartDrag(pending) {
-  const { unit, rect, downY } = pending;
+  const { unit, rect: rect0, downY } = pending;
 
   _mDragSrcIdx     = +unit.dataset.idx;
   _mDraggedEl      = unit;
-  _mDraggedH       = rect.height;
-  _mPointerOffsetY = downY - rect.top;
+  _mDraggedH       = rect0.height;
+  _mPointerOffsetY = downY - rect0.top;
+
+  _mSrcIsFolder = loadPresets()[_mDragSrcIdx]?.type === 'folder';
+  _mFilterMode = !!document.getElementById('presetList')?.classList.contains('preset-filtering');
+
+  // 選択済みのプリセットを掴んだときは、選択中のものをまとめて動かす。それ以外では選択を解除する
+  const selected = [...document.querySelectorAll('#presetList .preset-item.preset-selected:not(.preset-filter-hidden)')];
+  _mGroupEls = []; _mGroupIdx = [];
+  if (!_mSrcIsFolder && unit.classList.contains('preset-selected') && selected.length > 1) {
+    _mGroupEls = selected.filter(el => el !== unit);
+    _mGroupIdx = selected.map(el => +el.dataset.idx).sort((a, b) => a - b);
+    // 畳んで一覧が縮んでもスクロール位置が変わらないよう、高さを保っておく
+    const listEl = document.getElementById('presetList');
+    listEl.style.minHeight = listEl.offsetHeight + 'px';
+    _mGroupEls.forEach(el => el.classList.add('dnd-group-hidden'));
+  }
+  clearPresetSelection();
+  // まとめてドラッグ中は他の選択項目を畳むので、ドラッグ元の位置が変わる
+  const rect = _mGroupEls.length ? unit.getBoundingClientRect() : rect0;
 
   // DOM 上のユニット位置から初期コンテナを検出
   const closestFolderChildren = unit.closest('.preset-folder-children');
   _mCurContainer = closestFolderChildren ? unit.closest('.preset-folder') : null;
 
-  _mSrcIsFolder = loadPresets()[_mDragSrcIdx]?.type === 'folder';
-  _mFilterMode = !!document.getElementById('presetList')?.classList.contains('preset-filtering');
   const srcIsFolder2 = _mSrcIsFolder;
   let initSibs;
   if (_mFilterMode) {
@@ -417,7 +473,8 @@ function _mStartDrag(pending) {
 
   _mGhost = unit.cloneNode(true);
   _mGhost.className += ' preset-dnd-ghost';
-  _mGhost.style.cssText = `position:fixed;top:${rect.top}px;left:${rect.left}px;width:${rect.width}px;pointer-events:none;z-index:9999;opacity:0.9;box-shadow:0 8px 28px rgba(0,0,0,0.45);border-radius:8px;`;
+  if (_mGroupEls.length) _mGhost.dataset.count = _mGroupEls.length + 1;
+  _mGhost.style.cssText = `position:fixed;top:${rect0.top}px;left:${rect0.left}px;width:${rect0.width}px;pointer-events:none;z-index:9999;opacity:0.9;box-shadow:0 8px 28px rgba(0,0,0,0.45);border-radius:8px;`;
   document.body.appendChild(_mGhost);
   lucide.createIcons({ el: _mGhost });
   unit.classList.add('dnd-src');
@@ -470,10 +527,12 @@ function _mOnMouseUp() {
     const list = loadPresets();
     const src = list[_mDragSrcIdx];
     if (src && src.type !== 'folder') {
-      list.splice(_mDragSrcIdx, 1);
-      list.push({ type: 'folder', name: t('folder-new'), open: true });
-      list.push(src);
-      savePresets(list);
+      const moving = _mGroupIdx.length ? _mGroupIdx.map(i => list[i]) : [src];
+      const rest = list.filter(p => !moving.includes(p));
+      const folder = { type: 'folder', name: t('folder-new'), open: true };
+      rest.push(folder, ...moving);
+      _mRemapActive(list, rest);
+      savePresets(rest);
     }
     _mCleanup();
     renderPresets();
@@ -504,8 +563,16 @@ function _mOnMouseUp() {
     return;
   }
   const _dropSrcIdx = _mDragSrcIdx;
+  _mGroupMap = null;
   const _dropNewIdx  = _mApplyDrop();
-  if (_dropNewIdx != null && _dropSrcIdx === _activePresetIdx) {
+  if (_mGroupMap) {
+    const na = _mGroupMap.get(_activePresetIdx);
+    if (na != null && na !== _activePresetIdx) {
+      if (_f2Target?.type === 'preset' && _f2Target.idx === _activePresetIdx) setF2Target({ type: 'preset', idx: na });
+      setActivePresetIdx(na);
+    }
+    _mGroupMap = null;
+  } else if (_dropNewIdx != null && _dropSrcIdx === _activePresetIdx) {
     setActivePresetIdx(_dropNewIdx);
     setF2Target({ type: 'preset', idx: _dropNewIdx });
   }
@@ -542,6 +609,19 @@ function _mOnMouseDown(e) {
     el._mouseDndBound = true;
     el.addEventListener('mousedown',  _mOnMouseDown);
     el.addEventListener('touchstart', _mOnMouseDown, { passive: false });
+    // Ctrl/⌘+クリックで選択を切り替える。ほかのクリックは選択を解除する
+    el.addEventListener('click', e => {
+      const item = e.target.closest('.preset-item');
+      if ((e.ctrlKey || e.metaKey) && item && !e.target.closest('button, [contenteditable]:not([contenteditable="false"])')) {
+        e.preventDefault(); e.stopPropagation();
+        item.classList.toggle('preset-selected');
+        return;
+      }
+      clearPresetSelection();
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.target.closest?.('input, textarea, [contenteditable]')) clearPresetSelection();
+    });
   };
   new MutationObserver(bind).observe(document.body, { childList: true, subtree: true });
 })());

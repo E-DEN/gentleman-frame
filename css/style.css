@@ -1661,6 +1661,15 @@
     }
     .preset-search-clear:hover { color: var(--text); }
     .preset-search-clear svg.lucide { width: 12px; height: 12px; }
+    .preset-item.preset-selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); }
+    .dnd-group-hidden { display: none !important; }
+    .preset-dnd-ghost[data-count]::after {
+      content: attr(data-count);
+      position: absolute; top: -8px; right: -8px;
+      min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+      border-radius: 9px; background: var(--accent); color: #fff;
+      font-size: 11px; line-height: 18px; text-align: center;
+    }
     .preset-filter-hidden { display: none !important; }
     /* 検索中: 閉じているフォルダも開いて見せる（フォルダの開閉は一時的に可能）。並べ替えはできず、フォルダへの移動だけできる */
     .preset-filtering .preset-folder-children.collapsed.filter-open { max-height: 2000px; opacity: 1; }
