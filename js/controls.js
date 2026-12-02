@@ -1085,10 +1085,10 @@ const _elBufCapVal = document.getElementById('bufCapVal');
 let _capOpts = [];
 function _refreshBufCapUI() {
   const src = getSourceShortSide();
-  // 一番左 = OFF（上限なし = 動画の解像度のまま。初期値）。そこから 720 → … と上げていく（動画の解像度より大きい値は無い）
-  _capOpts = src ? [0, ..._CAP_STEPS.filter(v => v < src)] : [0];
+  // 一番左 = OFF（上限なし = 動画の解像度のまま。初期値）。そこから 240 → … と上げていく。動画と同じ解像度の段（4K なら 2160）も選べる（OFF と同じ結果）
+  _capOpts = src ? [0, ..._CAP_STEPS.filter(v => v <= src)] : [0];
   let idx = 0;
-  if (_capOpts.length > 1 && _bufCap > 0 && _bufCap < src) idx = Math.max(1, _capOpts.filter(v => v > 0 && v <= _bufCap).length);
+  if (_capOpts.length > 1 && _bufCap > 0 && _bufCap <= src) idx = Math.max(1, _capOpts.filter(v => v > 0 && v <= _bufCap).length);
   _elBufCap.max = String(Math.max(1, _capOpts.length - 1));
   _elBufCap.defaultValue = '0';
   _elBufCap.value = String(idx);
