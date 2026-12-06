@@ -283,6 +283,7 @@ bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
       _volDragging = true;
       _volRect = volTrack.getBoundingClientRect();
       volTrack.classList.add('dragging');
+      document.body.classList.add('vol-dragging');
       volTrack.closest('.transport-vol')?.classList.add('vol-open'); // ドラッグ中にカーソルが外れても、つまみを消さない
       _volSeekY(y);
     };
@@ -290,6 +291,7 @@ bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
       if (!_volDragging) return;
       _volDragging = false;
       volTrack.classList.remove('dragging');
+      document.body.classList.remove('vol-dragging');
       volTrack.closest('.transport-vol')?.classList.remove('vol-open');
       if (_volRaf) { cancelAnimationFrame(_volRaf); _volRaf = 0; }
       if (_volPendingY !== null) { const py = _volPendingY; _volPendingY = null; _volSeekY(py); }

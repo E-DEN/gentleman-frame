@@ -311,6 +311,8 @@ document.addEventListener('mousemove', e => {
   // フルスクリーン上端100px ゾーン: ドラッグ中・追従中はスキップしない（枠を上端まで移動できるようにする）
   // ホバーのみの場合は getBoundingClientRect を呼ばないようにスキップ
   if (document.fullscreenElement && e.clientY < 100 && !state.drag.active && state.followMode === 'none') return;
+  // ホバーだけの判定は、キャンバスの上以外（操作パネル・再生バー・音量バー）では不要。マウスを動かすたびにレイアウトを読まない
+  if (!state.drag.active && state.followMode === 'none' && e.target !== canvas && e.target.closest?.('.transport, .panel, header')) return;
   const p = canvasCoords(e);
   if (state.followMode !== 'none') {
     state.followTargetX = p.x;

@@ -1074,7 +1074,18 @@ let _dirtyHooked = false;
 let _paintOwed = false;
 let _skipKind = 'idle';
 let _lastFilterPath = 'WebGL';
-function _markDirty() { _dirtyUntil = performance.now() + _DIRTY_HOLD_MS; }
+function _markDirty(e) {
+  // 音量バー・シークバーなどの操作は、キャンバスの絵を変えない。描き直しを増やさない
+  // （マウスを動かすたびに 4K の全面を描き直すと、GPU が足りなくなってカクつく）
+  if (e && (e.type === 'pointermove' || e.type === 'input' || e.type === 'wheel' || e.type === 'touchmove')) {
+    if (document.body.classList.contains('vol-dragging')) return;
+    const t = e.target;
+    if (t && t.closest && (t.closest('.transport') || t.id === 'vol0' || t.id === 'vol1')) return;
+  }
+  // ボタンを押していないマウスの移動（ホバー）は、枠などのオーバーレイが毎フレーム更新するので、全面の描き直しは要らない
+  if (e && e.type === 'pointermove' && e.buttons === 0 && e.pointerType === 'mouse') return;
+  _dirtyUntil = performance.now() + _DIRTY_HOLD_MS;
+}
 function _hookDirtyEvents() {
   if (_dirtyHooked) return;
   _dirtyHooked = true;
