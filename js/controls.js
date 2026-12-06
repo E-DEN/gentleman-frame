@@ -37,6 +37,7 @@ import {
   _cancelResync, _scheduleResync, resumeAfterHidden,
   _bufCap, setBufCap, getSourceShortSide,
   _isMuted,
+  masterVolume, applyVolumes, applyVolumesThrottled,
 } from './canvas.js';
 import {
   updateCanvasFilter, updateBarsOverlay,
@@ -230,34 +231,25 @@ export function bindSlider(id, valId, fmt, onChange) {
   lucide.createIcons({ nodes: [resetBtn] });
 }
 
-bindSlider('vol0',      'vol0Val',      v => `${Math.round(v)}`, v => { vid[0].volume = (v / 100) ** 2; });
-bindSlider('vol1',      'vol1Val',      v => `${Math.round(v)}`, v => { vid[1].volume = (v / 100) ** 2; });
+bindSlider('vol0',      'vol0Val',      v => `${Math.round(v)}`, () => applyVolumesThrottled());
+bindSlider('vol1',      'vol1Val',      v => `${Math.round(v)}`, () => applyVolumesThrottled());
 bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
 
 // --- マスターボリューム ---
 {
   const volTrack      = document.getElementById('masterVolTrack');
-  const volFill       = document.getElementById('masterVolFill');
-  const volThumb      = document.getElementById('masterVolThumb');
   const masterMuteBtn = document.getElementById('masterMuteBtn');
-  let _masterVol    = 100;
-  let _masterMuted  = false;
 
   const _applyVolUI = () => {
-    if (!volFill) return;
-    const pct = _masterMuted ? 0 : _masterVol;
-    volFill.style.height  = `${pct}%`;
-    volThumb.style.bottom = `${pct}%`;
+    if (!volTrack) return;
+    const pct = masterVolume.muted ? 0 : masterVolume.level;
+    volTrack.style.setProperty('--p', pct / 100);
   };
   let _iconName = '';
   const _applyMaster = () => {
-    const g = _masterMuted ? 0 : _masterVol / 100;
-    const v0 = g * (parseFloat(elVol0.value) / 100) ** 2;
-    const v1 = g * (parseFloat(elVol1.value) / 100) ** 2;
-    if (vid[0].volume !== v0) vid[0].volume = v0;
-    if (vid[1].volume !== v1) vid[1].volume = v1;
+    applyVolumesThrottled();
     // アイコンは、種類が変わったときだけ作り直す（ドラッグ中に毎回作り直すと、再生がカクつく）
-    const iconName = _masterMuted || _masterVol === 0 ? 'volume-x' : _masterVol < 50 ? 'volume-1' : 'volume-2';
+    const iconName = masterVolume.muted || masterVolume.level === 0 ? 'volume-x' : masterVolume.level < 50 ? 'volume-1' : 'volume-2';
     if (iconName !== _iconName) {
       _iconName = iconName;
       masterMuteBtn.innerHTML = `<i data-lucide="${iconName}"></i>`;
@@ -275,8 +267,8 @@ bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
     const _volSeekY = y => {
       const r = _volRect || volTrack.getBoundingClientRect();
       const pct = Math.min(100, Math.max(0, Math.round((1 - (y - r.top) / r.height) * 100)));
-      _masterVol = pct;
-      _masterMuted = false;
+      masterVolume.level = pct;
+      masterVolume.muted = false;
       _applyMaster();
     };
     const _volQueue = y => {
@@ -291,12 +283,14 @@ bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
       _volDragging = true;
       _volRect = volTrack.getBoundingClientRect();
       volTrack.classList.add('dragging');
+      volTrack.closest('.transport-vol')?.classList.add('vol-open'); // ドラッグ中にカーソルが外れても、つまみを消さない
       _volSeekY(y);
     };
     const _volEnd = () => {
       if (!_volDragging) return;
       _volDragging = false;
       volTrack.classList.remove('dragging');
+      volTrack.closest('.transport-vol')?.classList.remove('vol-open');
       if (_volRaf) { cancelAnimationFrame(_volRaf); _volRaf = 0; }
       if (_volPendingY !== null) { const py = _volPendingY; _volPendingY = null; _volSeekY(py); }
       _volRect = null;
@@ -318,15 +312,15 @@ bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
     volTrack.addEventListener('wheel', e => {
       e.preventDefault();
       const step = e.shiftKey ? 10 : 1;
-      _masterVol = Math.min(100, Math.max(0, _masterVol - Math.sign(e.deltaY) * step));
-      _masterMuted = false;
+      masterVolume.level = Math.min(100, Math.max(0, masterVolume.level - Math.sign(e.deltaY) * step));
+      masterVolume.muted = false;
       _applyMaster();
     }, { passive: false });
   }
   if (masterMuteBtn) {
     masterMuteBtn.addEventListener('click', e => {
       e.stopPropagation();
-      _masterMuted = !_masterMuted;
+      masterVolume.muted = !masterVolume.muted;
       _applyMaster();
     });
   }
@@ -1657,7 +1651,7 @@ export function swapVideos() {
     const btn   = document.getElementById(`mute${i}`);
     const volEl = document.getElementById(`vol${i}`);
     if (btn) btn.classList.toggle('muted', _isMuted[i]);
-    if (!_isMuted[i]) vid[i].volume = (parseFloat(volEl.value) / 100) ** 2;
+    if (!_isMuted[i]) applyVolumes();
   });
 
   [0, 1].forEach(i => {

@@ -408,6 +408,29 @@ export const elPhoneUiBtnDot = document.getElementById('phoneUiDot');
 export const elPhoneUiBtnRot90 = document.getElementById('phoneUiRot90');
 export const elVol0      = document.getElementById('vol0');
 export const elVol1      = document.getElementById('vol1');
+
+// マスター音量（0〜100）と、背景・前景それぞれの音量スライダーを掛け合わせて、動画の volume に反映する
+export const masterVolume = { level: 100, muted: false };
+export function applyVolumes() {
+  const g = masterVolume.muted ? 0 : masterVolume.level / 100;
+  [elVol0, elVol1].forEach((el, i) => {
+    const v = g * (parseFloat(el.value) / 100) ** 2;
+    if (vid[i].volume !== v) vid[i].volume = v;
+  });
+}
+// スライダーのドラッグ中は、動画の volume を触る頻度を抑える（再生中に頻繁に変えると、音声の経路に負荷がかかる）。
+// 最後の値は必ず反映する
+let _volTimer = 0, _volLast = 0;
+export function applyVolumesThrottled(interval = 33) {
+  const wait = interval - (performance.now() - _volLast);
+  if (wait <= 0) {
+    clearTimeout(_volTimer); _volTimer = 0;
+    _volLast = performance.now();
+    applyVolumes();
+  } else if (!_volTimer) {
+    _volTimer = setTimeout(() => { _volTimer = 0; _volLast = performance.now(); applyVolumes(); }, wait);
+  }
+}
 export const elOffset0   = document.getElementById('offset0');
 export const elOffset1   = document.getElementById('offset1');
 export const elFgOpacity = document.getElementById('fgOpacity');
@@ -832,15 +855,26 @@ export function fmtTime(sec, forceHours = false) {
     : `${m}:${String(s).padStart(2, '0')}`;
 }
 
+// 毎フレーム呼ばれるため、表示が変わるときだけ DOM を書く（毎フレーム書くとレイアウトと再描画が走り、再生や操作がカクつく）
+let _progQ = -1;
+let _progLabel = '';
 export function updateProgress() {
   const refDur = (loaded[0] && mediaType[0] === 'video' && vid[0].duration) ? vid[0].duration
                : (loaded[1] && mediaType[1] === 'video' && vid[1].duration) ? vid[1].duration : 0;
   if (!refDur) return;
   const pct = Math.min(1, Math.max(0, _compositeT / refDur));
-  elProgressFill.style.transform = `scaleX(${pct})`;
-  elProgressThumb.style.left = `${pct * 100}%`;
+  const q = Math.round(pct * 2000); // 0.05% 刻み（バー幅 1000px でも 0.5px 未満）
+  if (q !== _progQ) {
+    _progQ = q;
+    elProgressFill.style.transform = `scaleX(${q / 2000})`;
+    elProgressThumb.style.left = `${q / 20}%`;
+  }
   const useHours = refDur >= 3600;
-  elTimeLabel.textContent = `${fmtTime(Math.min(_compositeT, refDur), useHours)} / ${fmtTime(refDur, useHours)}`;
+  const label = `${fmtTime(Math.min(_compositeT, refDur), useHours)} / ${fmtTime(refDur, useHours)}`;
+  if (label !== _progLabel) {
+    _progLabel = label;
+    elTimeLabel.textContent = label;
+  }
 }
 
 export function _showDelPopup(anchorBtn, msg, onConfirm, okClass) {

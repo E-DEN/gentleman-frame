@@ -13,6 +13,7 @@ import {
   syncMaskDropOverlay,
   setMaskBorderFadeStart, setFgFadeStart,
   _isMuted,
+  applyVolumes,
 } from './canvas.js';
 import { resetHintState, _startRainOverlay, elFilterRain } from './render.js';
 
@@ -201,7 +202,7 @@ export async function loadVideoFromURL(index, url) {
       _restoreBtn();
       if (index === 1 && _maskBorderFadeStart === 0) setMaskBorderFadeStart(performance.now());
       if (index === 1 && _fgFadeStart === 0) setFgFadeStart(performance.now());
-      vid[index].volume = (parseFloat(document.getElementById(`vol${index}`).value) / 100) ** 2;
+      applyVolumes();
       if (index === 0) _setAR(vid[0].videoWidth, vid[0].videoHeight);
       _setZoneLoaded(zone, false);
       _setZoneLoaded(zone, true);
@@ -282,7 +283,7 @@ export function loadVideo(index, file, handle = null) {
     if (index === 1 && _maskBorderFadeStart === 0) setMaskBorderFadeStart(performance.now());
     if (index === 1 && _fgFadeStart === 0) setFgFadeStart(performance.now());
     resetHintState(); // ヒント状態を強制再評価
-    vid[index].volume = (parseFloat(document.getElementById(`vol${index}`).value) / 100) ** 2;
+    applyVolumes();
     // index 0（背景）がロードされたらアスペクト比を更新
     if (index === 0) {
       _setAR(vid[0].videoWidth, vid[0].videoHeight);

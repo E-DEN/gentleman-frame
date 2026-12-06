@@ -285,6 +285,10 @@
       background: linear-gradient(to top, var(--accent), var(--accent2));
       pointer-events: none;
       height: 100%;
+      /* 音量はレイアウトを変えない transform で表す（ドラッグ中の再計算と再描画を減らす） */
+      transform-origin: bottom;
+      transform: scaleY(var(--p, 1));
+      will-change: transform;
     }
     .vol-thumb {
       position: absolute;
@@ -293,13 +297,13 @@
       height: 12px;
       border-radius: 50%;
       background: var(--accent);
-      transform: translate(-50%, 50%) scale(1);
+      transform: translate(-50%, calc(50% - var(--p, 1) * 80px)) scale(1);
       pointer-events: none;
-      bottom: 0%;
-      transition: transform 0.12s;
+      bottom: 0;
+      will-change: transform;
     }
     .vol-track:hover .vol-thumb,
-    .vol-track.dragging .vol-thumb { transform: translate(-50%, 50%) scale(1); }
+    .vol-track.dragging .vol-thumb { transform: translate(-50%, calc(50% - var(--p, 1) * 80px)) scale(1); }
     /* ===== Panel ===== */
     .panel {
       width: 402px;
