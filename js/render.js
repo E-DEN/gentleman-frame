@@ -1099,12 +1099,13 @@ function _hookDirtyEvents() {
 function _paintSig() {
   return `${loaded[0]}${mediaType[0]}${visHidden[0]}|${loaded[1]}${mediaType[1]}${visHidden[1]}|${canvas.width}x${canvas.height}`;
 }
-// アンカー・ズームの補間中、またはマウス追従中か（FPS 制限中でも毎フレーム描き直す必要がある）
+// アンカー・ズームの補間中、またはマウス追従中・枠のドラッグ中か（FPS 制限中でも毎フレーム描き直す必要がある）。
+// ドラッグ中を含めないと、枠（オーバーレイ）だけが毎フレーム動き、前景が FPS 制限の間隔でしか動かず遅れて見える
 function _lerpIsActive() {
   return Math.abs(parseFloat(elFgPinX.value)   - state.fgPinDispX) > 0.05 ||
     Math.abs(parseFloat(elFgPinY.value)   - state.fgPinDispY) > 0.05 ||
     Math.abs(parseFloat(elMaskZoom.value) - state.fgZoomDisp) > 0.0002 ||
-    state.followMode !== 'none';
+    state.followMode !== 'none' || state.drag.active;
 }
 // フィルターの重さの目安（4K での全面処理の回数に近い値）。にじみ・エアブラシは 2 回分
 function _filterLoad() {
