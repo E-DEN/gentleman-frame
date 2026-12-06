@@ -249,54 +249,72 @@ bindSlider('fgOpacity', 'fgOpacityVal', v => `${Math.round(v)}`);
     volFill.style.height  = `${pct}%`;
     volThumb.style.bottom = `${pct}%`;
   };
+  let _iconName = '';
   const _applyMaster = () => {
     const g = _masterMuted ? 0 : _masterVol / 100;
-    vid[0].volume = g * (parseFloat(elVol0.value) / 100) ** 2;
-    vid[1].volume = g * (parseFloat(elVol1.value) / 100) ** 2;
+    const v0 = g * (parseFloat(elVol0.value) / 100) ** 2;
+    const v1 = g * (parseFloat(elVol1.value) / 100) ** 2;
+    if (vid[0].volume !== v0) vid[0].volume = v0;
+    if (vid[1].volume !== v1) vid[1].volume = v1;
+    // アイコンは、種類が変わったときだけ作り直す（ドラッグ中に毎回作り直すと、再生がカクつく）
     const iconName = _masterMuted || _masterVol === 0 ? 'volume-x' : _masterVol < 50 ? 'volume-1' : 'volume-2';
-    masterMuteBtn.innerHTML = `<i data-lucide="${iconName}"></i>`;
-    lucide.createIcons({ nodes: [masterMuteBtn] });
+    if (iconName !== _iconName) {
+      _iconName = iconName;
+      masterMuteBtn.innerHTML = `<i data-lucide="${iconName}"></i>`;
+      lucide.createIcons({ nodes: [masterMuteBtn] });
+    }
     _applyVolUI();
   };
   _applyMaster();
 
   if (volTrack) {
     let _volDragging = false;
-    const _volSeek = e => {
-      const r = volTrack.getBoundingClientRect();
-      const pct = Math.min(100, Math.max(0, Math.round((1 - (e.clientY - r.top) / r.height) * 100)));
+    let _volRect = null;     // ドラッグ中は、毎回レイアウトを読まないよう、開始時の位置を使う
+    let _volPendingY = null; // 描画 1 回につき、最後のカーソル位置だけを反映する
+    let _volRaf = 0;
+    const _volSeekY = y => {
+      const r = _volRect || volTrack.getBoundingClientRect();
+      const pct = Math.min(100, Math.max(0, Math.round((1 - (y - r.top) / r.height) * 100)));
       _masterVol = pct;
       _masterMuted = false;
       _applyMaster();
     };
-    volTrack.addEventListener('mousedown', e => {
+    const _volQueue = y => {
+      _volPendingY = y;
+      if (_volRaf) return;
+      _volRaf = requestAnimationFrame(() => {
+        _volRaf = 0;
+        if (_volPendingY !== null) { const py = _volPendingY; _volPendingY = null; _volSeekY(py); }
+      });
+    };
+    const _volStart = y => {
       _volDragging = true;
+      _volRect = volTrack.getBoundingClientRect();
       volTrack.classList.add('dragging');
-      _volSeek(e);
+      _volSeekY(y);
+    };
+    const _volEnd = () => {
+      if (!_volDragging) return;
+      _volDragging = false;
+      volTrack.classList.remove('dragging');
+      if (_volRaf) { cancelAnimationFrame(_volRaf); _volRaf = 0; }
+      if (_volPendingY !== null) { const py = _volPendingY; _volPendingY = null; _volSeekY(py); }
+      _volRect = null;
+    };
+    volTrack.addEventListener('mousedown', e => {
+      _volStart(e.clientY);
       e.preventDefault();
     });
-    document.addEventListener('mousemove', e => { if (_volDragging) _volSeek(e); });
-    document.addEventListener('mouseup', () => {
-      if (_volDragging) {
-        _volDragging = false;
-        volTrack.classList.remove('dragging');
-      }
-    });
+    document.addEventListener('mousemove', e => { if (_volDragging) _volQueue(e.clientY); });
+    document.addEventListener('mouseup', _volEnd);
     volTrack.addEventListener('touchstart', e => {
-      _volDragging = true;
-      volTrack.classList.add('dragging');
-      _volSeek({ clientY: e.touches[0].clientY });
+      _volStart(e.touches[0].clientY);
       e.preventDefault();
     }, { passive: false });
     document.addEventListener('touchmove', e => {
-      if (_volDragging) _volSeek({ clientY: e.touches[0].clientY });
+      if (_volDragging) _volQueue(e.touches[0].clientY);
     });
-    document.addEventListener('touchend', () => {
-      if (_volDragging) {
-        _volDragging = false;
-        volTrack.classList.remove('dragging');
-      }
-    });
+    document.addEventListener('touchend', _volEnd);
     volTrack.addEventListener('wheel', e => {
       e.preventDefault();
       const step = e.shiftKey ? 10 : 1;
