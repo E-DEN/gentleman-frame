@@ -42,7 +42,7 @@ import {
 import { _setRenderPresets, applyLang } from './lang.js';
 import { showToast } from './toast.js';
 import { syncStop, _applyCompositeT } from './playback.js';
-import { loadVideoFromHandle, loadVideoFromURL } from './media.js';
+import { loadVideoFromHandle, loadVideoFromURL, clearVideo } from './media.js';
 import {
   updateCanvasFilter, updateBarsOverlay,
   _startRainOverlay, _stopRainOverlay,
@@ -991,12 +991,25 @@ export function renderPresets() {
             if (_mkey) { _resolvedFiles.add(_mkey); needsRender = true; }
             const urlInput = document.getElementById(`urlInput${i}`);
             if (urlInput) urlInput.value = savedUrl;
-            await loadVideoFromURL(i, savedUrl);
+            const urlOk = await loadVideoFromURL(i, savedUrl);
             if (_presetLoadGen !== _gen) return;
-            const resolved = _loadedFileName[i];
-            if (resolved && resolved !== p.data[`vid${i}Name`]) {
-              const list2 = loadPresets();
-              if (list2[idx]) { list2[idx].data[`vid${i}Name`] = resolved; savePresets(list2); needsRender = true; }
+            if (urlOk) {
+              const resolved = _loadedFileName[i];
+              if (resolved && resolved !== p.data[`vid${i}Name`]) {
+                const list2 = loadPresets();
+                if (list2[idx]) { list2[idx].data[`vid${i}Name`] = resolved; savePresets(list2); needsRender = true; }
+              }
+            } else {
+              // 後からプライベートになった・削除されたなどで URL を読めない。
+              // 前に読み込んでいた動画の名前を保存済みの名前として上書きしないよう、スロットを空にして未発見として扱う
+              const errEl = document.getElementById(`urlErr${i}`);
+              const errMsg = errEl?.textContent || '';
+              clearVideo(i);
+              if (urlInput) { urlInput.value = savedUrl; urlInput.style.borderColor = 'red'; }
+              if (errEl) errEl.textContent = errMsg;
+              loaded_ok = false;
+              if (i === 1) vid1HasSource = false;
+              if (_mkey) { _resolvedFiles.delete(_mkey); _missingFiles.add(_mkey); needsRender = true; }
             }
           } else if (p.data[`vid${i}Name`]) {
             const newHandle = _prePickedHandles.get(i);

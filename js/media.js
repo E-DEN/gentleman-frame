@@ -57,7 +57,7 @@ export async function resolveIwaraURL(pageUrl) {
 }
 
 export async function loadVideoFromURL(index, url) {
-  if (!url) return;
+  if (!url) return false;
   const _gen = ++_loadSlotGen[index]; // このスロットのロードを一意に識別
   const input    = document.getElementById(`urlInput${index}`);
   const btn      = document.getElementById(`urlLoadBtn${index}`);
@@ -153,7 +153,7 @@ export async function loadVideoFromURL(index, url) {
         }
       });
       setStatus('');
-      return;
+      return true;
     }
 
     // ── 動画URL ────────────────────────────────────────────
@@ -168,7 +168,7 @@ export async function loadVideoFromURL(index, url) {
       const result = await resolveIwaraURL(url);
       if (!result) throw new Error(t('url-resolve-fail'));
       setStatus('CDN URLを取得中...');
-      if (_loadSlotGen[index] !== _gen) { setStatus(''); _restoreBtn(); return; } // 別ロードに差し替えられた
+      if (_loadSlotGen[index] !== _gen) { setStatus(''); _restoreBtn(); return false; } // 別ロードに差し替えられた
       resolvedUrl = result.url;
       const author = result.author || '';
       name = result.name || result.title || name;
@@ -226,14 +226,16 @@ export async function loadVideoFromURL(index, url) {
       if (errEl) errEl.textContent = t('url-cors-err');
     };
     input.style.borderColor = '';
+    return true;
   } catch (e) {
-    if (_loadSlotGen[index] !== _gen) return; // 別ロードが開始済みなのでエラー処理も不要
+    if (_loadSlotGen[index] !== _gen) return false; // 別ロードが開始済みなのでエラー処理も不要
     setStatus('');
     zone.classList.remove('loading');
     _setDropSpinner(index, false);
     input.style.borderColor = 'red';
     const errEl = document.getElementById(`urlErr${index}`);
     if (errEl) errEl.textContent = e.message;
+    return false;
   } finally {
     if (!_pendingLoad && _loadSlotGen[index] === _gen) _restoreBtn();
   }
