@@ -1,5 +1,6 @@
 ﻿// canvas.js — キャンバス・DOM要素・共有ユーティリティ
 import { state } from './state.js';
+import { connectAudioElements, alignAudio, isAudioGraphReady, resetAudioAlign } from './spectrum.js';
 import { _glassesInitSize } from './render.js';
 
 // --- ファイルハンドル（File System Access API + IndexedDB） ---
@@ -535,6 +536,33 @@ let _holdSince = 0;
 const _bothVideos = () => loaded[0] && loaded[1] && mediaType[0] === 'video' && mediaType[1] === 'video';
 const _canPlay = v => !v.seeking && v.readyState >= 3;
 
+// 再生位置が許容内に収まっているときに、音声のずれ（AAC のフレーム単位で生じる 10ms 前後のずれなど）を
+// Web Audio のディレイで揃える。再生位置の同期では、1 コマ（20ms 程度）より細かいずれは直せない。
+// AudioContext はユーザー操作を経たページでだけ起動する（未起動だと音が出なくなるため）。
+// 位置のオフセットが背景と前景で違うときは、手動で合わせている可能性があるので補正しない
+const _AL_INTERVAL = 2500;
+const _AL_INTERVAL_STABLE = 10000; // 続けて同じ値が測れたら、確認の間隔を空ける
+let _alLastAt = 0;
+let _alBusy = false;
+let _alPrev = null;
+let _alStable = 0;
+function _alignAudioMaybe(now) {
+  if (_alBusy || now - _alLastAt < (_alStable >= 2 ? _AL_INTERVAL_STABLE : _AL_INTERVAL)) return;
+  const [o1, o2] = _getOffsets();
+  if (o1 !== o2) { resetAudioAlign(); return; }
+  if (!isAudioGraphReady()) {
+    if (!navigator.userActivation?.hasBeenActive) return;
+    connectAudioElements(vid[0], vid[1]);
+    return;
+  }
+  _alLastAt = now;
+  _alBusy = true;
+  alignAudio().then(lag => {
+    _alStable = lag !== null && _alPrev !== null && Math.abs(lag - _alPrev) < 0.0005 ? _alStable + 1 : 0;
+    _alPrev = lag;
+  }).finally(() => { _alBusy = false; });
+}
+
 // 待ち合わせ（stall barrier）の解除。再生中のまま止まっていた動画を一緒に再開する
 export function _clearStallHold() {
   if (!_stallHold) return;
@@ -591,6 +619,8 @@ export function _cancelResync() {
 // 再生を始めた直後（前景の立ち上がりが遅れやすい）は、早めに確認して 1 コマ程度のずれも直す
 export function _scheduleTightResync() {
   _rsTight = 3;
+  _alStable = 0;
+  _alLastAt = 0; // 再生を始めるたびに、音のずれも確認し直す
   _lastWaitAt = performance.now() - (_RS_SETTLE - 600);
   _scheduleResync(600);
 }
@@ -645,6 +675,7 @@ export async function _doResync() {
     if (now - _rsLastAt > _RS_QUIET) _rsGap = _RS_MIN_GAP;
     // playbackRate が残っていた場合に備えてリセット
     [0, 1].forEach(i => { vid[i].playbackRate = 1.0; });
+    _alignAudioMaybe(now);
     _resyncTimer = setTimeout(_doResync, 1000);
     return;
   }
@@ -660,6 +691,7 @@ export async function _doResync() {
     return;
   }
   _rsBad = 0;
+  _alStable = 0; // 直すと音のずれも変わるので、次の確認を早める
   if (!tight) _rsGap = Math.min(_RS_MAX_GAP, _rsGap * 2);
   _rsLastAt = now;
 

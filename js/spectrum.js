@@ -6,6 +6,13 @@ let _dataArray = null;
 // スロット別 GainNode。vid[i].volume / vid[i].muted を触らずにミュートを制御する。
 // GainNode.gain = 0 でも audio pipeline は停止しないため currentTime がズレない。
 const _gainNodes = [null, null];
+// 音声のずれの補正（alignAudio）用。スロットごとのディレイと、ディレイ前の音を取り出す解析ノード
+const _delayNodes = [null, null];
+const _tapNodes = [null, null];
+const _AL_MAX_LAG = 0.06;  // この秒数までのずれを補正する（それ以上は動画の再生位置の同期が直す）
+const _AL_FFT = 16384;
+const _AL_DECIM = 4;       // 相互相関は 1/4 に間引いた音で測る（負荷を下げる）
+let _alMiss = 0;
 
 const FFT_SIZE = 2048; // 1024 bins
 
@@ -55,9 +62,18 @@ function _connectVideo(v, i) {
     const source = _audioCtx.createMediaElementSource(v);
     const gain   = _audioCtx.createGain();
     gain.gain.value = 1.0;
+    // 2 本の音声のずれの補正用ディレイ（先行している方だけ遅らせる）と、ずれを測るための解析ノード
+    const delay = _audioCtx.createDelay(_AL_MAX_LAG);
+    const tap = _audioCtx.createAnalyser();
+    tap.fftSize = _AL_FFT;
+    tap.smoothingTimeConstant = 0;
     _gainNodes[i]   = gain;
+    _delayNodes[i]  = delay;
+    _tapNodes[i]    = tap;
     source.connect(gain);
-    gain.connect(_filter);
+    source.connect(tap);
+    gain.connect(delay);
+    delay.connect(_filter);
     v._specConnected = true;
   } catch (_) {}
 }
@@ -80,7 +96,94 @@ export function setMuteGain(i, muted) {
 
 // スワップ時にスロット割り当てを入れ替える
 export function swapGainNodes() {
-  [_gainNodes[0], _gainNodes[1]] = [_gainNodes[1], _gainNodes[0]];
+  for (const a of [_gainNodes, _delayNodes, _tapNodes]) [a[0], a[1]] = [a[1], a[0]];
+}
+
+export function isAudioGraphReady() {
+  return !!(_audioCtx && _tapNodes[0] && _tapNodes[1]);
+}
+
+export function resetAudioAlign() {
+  _alMiss = 0;
+  if (isAudioGraphReady()) _setAlignDelay(0);
+}
+
+function _setAlignDelay(lagSec) {
+  const t = _audioCtx.currentTime;
+  // lagSec > 0: スロット 1 の音が遅れている → スロット 0 を遅らせる
+  const d0 = Math.max(0, Math.min(_AL_MAX_LAG, lagSec));
+  const d1 = Math.max(0, Math.min(_AL_MAX_LAG, -lagSec));
+  _delayNodes[0].delayTime.setTargetAtTime(d0, t, 0.03);
+  _delayNodes[1].delayTime.setTargetAtTime(d1, t, 0.03);
+}
+
+// ディレイ前の 2 本の音を比べ、スロット 1 がスロット 0 より何秒遅れているかを測る（相関が低い・無音なら null）
+function _measureAudioLag() {
+  const n = _AL_FFT, sr = _audioCtx.sampleRate;
+  const b0 = new Float32Array(n), b1 = new Float32Array(n);
+  _tapNodes[0].getFloatTimeDomainData(b0);
+  _tapNodes[1].getFloatTimeDomainData(b1);
+  const m = n / _AL_DECIM, rate = sr / _AL_DECIM;
+  const x0 = new Float32Array(m), x1 = new Float32Array(m);
+  for (let i = 0, k = 0; i < m; i++, k += _AL_DECIM) {
+    let s0 = 0, s1 = 0;
+    for (let j = 0; j < _AL_DECIM; j++) { s0 += b0[k + j]; s1 += b1[k + j]; }
+    x0[i] = s0; x1[i] = s1;
+  }
+  const maxL = Math.ceil(_AL_MAX_LAG * rate);
+  const W = m - 2 * maxL - 2, start = maxL + 1;
+  if (W < 256) return { silent: true };
+  let e0 = 0;
+  for (let i = 0; i < W; i++) e0 += x0[start + i] * x0[start + i];
+  // x1 のずらした窓のエネルギーは累積和で求める
+  const cum = new Float64Array(m + 1);
+  for (let i = 0; i < m; i++) cum[i + 1] = cum[i] + x1[i] * x1[i];
+  const e1all = cum[start + W] - cum[start];
+  if (e0 < 1e-3 || e1all < 1e-3) return { silent: true };
+  const cs = new Float64Array(2 * maxL + 1);
+  let best = -2, bi = 0;
+  for (let l = -maxL; l <= maxL; l++) {
+    let s = 0;
+    for (let i = 0; i < W; i++) s += x0[start + i] * x1[start + i + l];
+    const e1 = cum[start + W + l] - cum[start + l];
+    const c = e1 > 1e-9 ? s / Math.sqrt(e0 * e1) : -2;
+    cs[l + maxL] = c;
+    if (c > best) { best = c; bi = l + maxL; }
+  }
+  let lag = bi - maxL;
+  if (Math.abs(lag) >= maxL - 1) return { lag: 0, corr: 0 }; // 探索範囲の端に出たピークは偽物の可能性が高い
+  if (bi > 0 && bi < cs.length - 1) { // 放物線補間でサンプル未満まで求める
+    const a = cs[bi - 1], b = cs[bi], c = cs[bi + 1], den = a - 2 * b + c;
+    if (den < 0) lag += 0.5 * (a - c) / den;
+  }
+  return { lag: lag / rate, corr: best };
+}
+
+// 2 本の動画の音声が、再生開始のずれなどで数十 ms 以内でずれていたら、先行している方を Web Audio のディレイで遅らせて揃える。
+// 動画の再生位置は触らない（シークや一時停止での同期は、1 コマ程度より細かくは合わせられないため）。
+// 音の相関が低い（別の音声）ときは補正せず、ディレイを戻す。補正したずれ（秒）を返す。測れなかったときは null
+export async function alignAudio() {
+  if (!isAudioGraphReady()) return null;
+  const xs = [];
+  let seen = 0, silent = 0;
+  for (let k = 0; k < 3; k++) {
+    if (k) await new Promise(r => setTimeout(r, 50));
+    const r = _measureAudioLag();
+    if (r.silent) { silent++; continue; }
+    seen++;
+    if (r.corr >= 0.6) xs.push(r.lag);
+  }
+  if (!seen) return null; // 無音（音量 0・無音の部分）は判断しない
+  if (xs.length < 2) {
+    // 音が出ているのに相関が低いのが続いたら、別の音声とみなして補正を解く
+    if (++_alMiss >= 2) { _setAlignDelay(0); }
+    return null;
+  }
+  _alMiss = 0;
+  xs.sort((a, b) => a - b);
+  const lag = xs[xs.length >> 1];
+  _setAlignDelay(Math.abs(lag) < 0.0003 ? 0 : lag);
+  return lag;
 }
 
 // 現在フレームの周波数データを count 本のバー値（0〜1）で返す。未初期化なら null
