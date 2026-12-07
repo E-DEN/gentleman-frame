@@ -18,7 +18,7 @@ import {
   elFilterBlur, BLUR_SIGMA_PER_UNIT, elFilterPixel, elFilterHighlight, elFilterShadow, elFilterSharpness,
   elFilterCA, elFilterVignette, elFilterMatte, elFilterGrain,
   elFilterFlare, elFilterFps, elFilterBars, elFilterBloom,
-  elFilterPencil, elFilterEmboss, elFilterChalkboard, elFilterNightVision, elFilterAirbrush,
+  elFilterPencil, elFilterEmboss, elFilterChalkboard, elFilterNightVision, elFilterAirbrush, elFilterPolygon,
   elFilterTemp, elFilterTint,
   elBorderW, elBorderColor, elBorderOpacity,
   elBorderAnim, elBorderAnimSpeed, elBorderAnimBright,
@@ -645,7 +645,7 @@ function _applyFiltersViaGL(W, H, m, maskClipOk) {
     temp: v(elFilterTemp), tint: v(elFilterTint), matte: v(elFilterMatte), grain: v(elFilterGrain),
     bloom: v(elFilterBloom), sharp: v(elFilterSharpness), pencil: v(elFilterPencil),
     emboss: v(elFilterEmboss), chalk: v(elFilterChalkboard), night: v(elFilterNightVision),
-    air: v(elFilterAirbrush), flare: v(elFilterFlare), mo, inv,
+    air: v(elFilterAirbrush), polygon: v(elFilterPolygon), flare: v(elFilterFlare), mo, inv,
   };
   const out = applyFiltersGL(renderCvs, W, H, m, A, {
     grain: () => _fillGrain(A.grain),
@@ -1112,7 +1112,7 @@ function _filterLoad() {
   if (effectsHidden) return 0;
   const on = el => (el && parseFloat(el.value) > 0 ? 1 : 0);
   return 2 * on(elFilterBloom) + 2 * on(elFilterAirbrush) + on(elFilterPencil) + on(elFilterEmboss)
-    + on(elFilterChalkboard) + on(elFilterCA) + on(elFilterNightVision) + on(elFilterBlur) + 0.5 * on(elFilterPixel)
+    + on(elFilterChalkboard) + on(elFilterCA) + on(elFilterNightVision) + on(elFilterPolygon) + on(elFilterBlur) + 0.5 * on(elFilterPixel)
     + 0.5 * on(elFilterFlare) + 0.5 * on(elFilterSharpness) + (_colorFilters().outStr ? 1 : 0);
 }
 function _canSkipPaint(now) {

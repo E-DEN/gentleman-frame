@@ -102,7 +102,7 @@ export const state = {
     emboss:      false,
     chalkboard:  false,
     nightvision: false,
-    airbrush:    false,
+    polygon:     false,
   },
   arLock: false,
   zoomLock: false,           // マスクリサイズ時にズームを自動追従させる

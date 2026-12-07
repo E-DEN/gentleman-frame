@@ -10,14 +10,14 @@
 // --- 処理の番号（実行順） ---
 const OP = {
   CA: 0, HL: 1, SH: 2, VIG: 3, TEMP: 4, TINT: 5, MATTE: 6, GRAIN: 7,
-  BLOOM1: 8, BLOOM2: 9, SHARP: 10, PENCIL: 11, EMBOSS: 12, CHALK: 13, NIGHT: 14, AIR: 15, FLARE: 16,
+  BLOOM1: 8, BLOOM2: 9, SHARP: 10, PENCIL: 11, EMBOSS: 12, CHALK: 13, NIGHT: 14, AIR: 15, FLARE: 16, POLYGON: 17,
 };
 // 周囲の画素（またはぼかし済み画像）を読むため、直前までの結果が全面そろっている必要がある処理。パスの先頭に置く
-const NEIGHBOR_OPS = new Set([OP.CA, OP.BLOOM1, OP.BLOOM2, OP.PENCIL, OP.EMBOSS, OP.CHALK, OP.AIR]);
+const NEIGHBOR_OPS = new Set([OP.CA, OP.BLOOM1, OP.BLOOM2, OP.PENCIL, OP.EMBOSS, OP.CHALK, OP.AIR, OP.POLYGON]);
 // state.filterMaskOnly のキー（OP の番号順）
 const MASK_ONLY_KEYS = [
   'ca', 'highlight', 'shadow', 'vignette', 'temp', 'tint', 'matte', 'grain',
-  'bloom', 'bloom', 'sharpness', 'pencil', 'emboss', 'chalkboard', 'nightvision', 'airbrush', 'flare',
+  'bloom', 'bloom', 'sharpness', 'pencil', 'emboss', 'chalkboard', 'nightvision', 'airbrush', 'flare', 'polygon',
 ];
 // Skia（Chrome の 2D 描画）と同じく、σ がこれを超えるぼかしは 1/2 ずつ縮小した画像にかける
 const MAX_SIGMA = 4;
@@ -61,6 +61,7 @@ uniform vec3  uChalk;
 uniform vec4  uNight;
 uniform float uNightLh;
 uniform float uAirA;
+uniform vec3  uPoly;
 uniform float uFlareA;
 out vec4 outColor;
 
@@ -83,6 +84,25 @@ float maskAt(vec2 p) {
   vec2 r = (p - uMaskRect.xy) / uMaskRect.zw;
   if (r.x < 0.0 || r.y < 0.0 || r.x >= 1.0 || r.y >= 1.0) return 0.0;
   return texture(uMask, r * uMaskUV).a;
+}
+
+float hash21(vec2 q) {
+  return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453);
+}
+// 滑らかな 2 次元ノイズ（0〜1）
+float vnoise(vec2 q) {
+  vec2 i = floor(q), f = fract(q);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+// ポリゴン用: 画面を少し歪ませた座標（三角形の並びを不規則にする）。uPoly.x = セルの大きさ(px)
+vec2 polyWarp(vec2 q) {
+  vec2 g = q / (uPoly.x * 2.5);
+  return (vec2(vnoise(g), vnoise(g + vec2(37.1, 11.7))) - 0.5) * uPoly.x * 0.8;
+}
+vec3 polySample(vec2 q) {
+  ivec2 i = clamp(ivec2(floor(q)), ivec2(0), ivec2(uSize) - 1);
+  return texelFetch(uSrc, i, 0).rgb;
 }
 
 const vec3 FLARE_C[6] = vec3[6](
@@ -145,6 +165,34 @@ void main() {
     vec4 bl = texture(uBlur, p / uSize);
     r = c * (1.0 - uAirA * bl.a + uAirA * bl.rgb);
     APPLY(15);
+  } else if (uFirst == 17 && on(17)) {
+    // ポリゴン: 歪ませた座標を三角形の格子に分け、各三角形を中心付近の数点の平均色で塗る（三角形ごとに明るさを少し変える）
+    float S = uPoly.x;
+    vec2 w = p + polyWarp(p);
+    vec2 cell = floor(w / S);
+    vec2 f = w / S - cell;
+    bool diagA = hash21(cell) < 0.5;
+    bool upper = diagA ? f.y > f.x : f.x + f.y > 1.0;
+    vec2 v0, v1, v2;
+    if (diagA) {
+      if (upper) { v0 = vec2(0, 0); v1 = vec2(1, 1); v2 = vec2(0, 1); }
+      else       { v0 = vec2(0, 0); v1 = vec2(1, 1); v2 = vec2(1, 0); }
+    } else {
+      if (upper) { v0 = vec2(1, 0); v1 = vec2(0, 1); v2 = vec2(1, 1); }
+      else       { v0 = vec2(0, 0); v1 = vec2(1, 0); v2 = vec2(0, 1); }
+    }
+    vec2 ctr = (v0 + v1 + v2) / 3.0;
+    vec2 pts[4] = vec2[4](ctr, mix(ctr, v0, 0.5), mix(ctr, v1, 0.5), mix(ctr, v2, 0.5));
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+      vec2 wq = (cell + pts[i]) * S;
+      sum += polySample(wq - polyWarp(wq)); // 歪みの逆変換は近似（歪みは緩やか）
+    }
+    vec3 lp = sum / 4.0;
+    float tri = hash21(cell * 2.0 + (upper ? 1.0 : 0.0) + (diagA ? 0.37 : 0.0));
+    lp *= 1.0 + (tri - 0.5) * uPoly.y;
+    r = mix(c, lp, uPoly.z);
+    APPLY(17);
   }
 
   // --- 画素ごとの処理 ---
@@ -511,6 +559,12 @@ function _params(A, W, H, m) {
   }
   if (A.air > 0) { set(OP.AIR, true); P.air = A.air / 10; }
   if (A.flare > 0) { set(OP.FLARE, true); P.flareA = (A.flare / 10) * 0.35; }
+  if (A.polygon > 0) {
+    set(OP.POLYGON, true);
+    // 三角形の大きさは画面の高さに対する割合（解像度を変えても見た目が同じ）。強いほど大きく、三角形ごとの明るさの差も少し付く
+    const t = A.polygon / 10;
+    P.poly = [Math.max(4, H * (0.008 + 0.08 * t)), 0.05 + 0.1 * t, 1];
+  }
   for (let k = 0; k < MASK_ONLY_KEYS.length; k++) {
     if ((P.on >> k) & 1 && A.mo[MASK_ONLY_KEYS[k]]) {
       P.mo |= 1 << k;
@@ -524,14 +578,14 @@ function _params(A, W, H, m) {
 function _schedule(on) {
   const starts = [];
   let pendingPoint = false;
-  for (let k = 0; k <= OP.FLARE; k++) {
+  for (let k = 0; k <= OP.POLYGON; k++) {
     if (!((on >> k) & 1)) continue;
     if (NEIGHBOR_OPS.has(k)) starts.push(k);
     else if (!starts.length) pendingPoint = true;
   }
   // 先頭が画素ごとの処理なら、番号 0 から始まるパスを足す（色収差が無効でも 0 番から処理できる）
   if (pendingPoint && starts[0] !== 0) starts.unshift(0);
-  return starts.map((first, i) => ({ first, end: i + 1 < starts.length ? starts[i + 1] : OP.FLARE + 1 }));
+  return starts.map((first, i) => ({ first, end: i + 1 < starts.length ? starts[i + 1] : OP.POLYGON + 1 }));
 }
 
 /**
@@ -628,6 +682,7 @@ export function applyFiltersGL(srcCvs, W, H, m, A, hooks) {
       if (P.chalk) gl.uniform3fv(u.uChalk, P.chalk);
       if (P.night) { gl.uniform4fv(u.uNight, P.night); gl.uniform1f(u.uNightLh, P.nightLh); }
       if (P.air) gl.uniform1f(u.uAirA, P.air * 0.7);
+      if (P.poly) gl.uniform3fv(u.uPoly, P.poly);
       if (P.flareA) gl.uniform1f(u.uFlareA, P.flareA);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (out) cur = out.tex;

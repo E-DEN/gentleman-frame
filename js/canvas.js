@@ -461,6 +461,7 @@ export const elFilterEmboss      = document.getElementById('filterEmboss');
 export const elFilterChalkboard  = document.getElementById('filterChalkboard');
 export const elFilterNightVision = document.getElementById('filterNightVision');
 export const elFilterAirbrush    = document.getElementById('filterAirbrush');
+export const elFilterPolygon     = document.getElementById('filterPolygon');
 export const elFilterPixel = document.getElementById('filterPixel');
 export const elFilterFlare = document.getElementById('filterFlare');
 export const elFilterBars = document.getElementById('filterBars');

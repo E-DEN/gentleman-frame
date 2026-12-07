@@ -198,6 +198,7 @@ export function bindSlider(id, valId, fmt, onChange) {
     filterChalkboard:  { key: 'chalkboard',  btnId: 'filterChalkboardMOBtn'  },
     filterNightVision: { key: 'nightvision', btnId: 'filterNightVisionMOBtn' },
     filterAirbrush:    { key: 'airbrush',    btnId: 'filterAirbrushMOBtn'    },
+    filterPolygon:     { key: 'polygon',     btnId: 'filterPolygonMOBtn'     },
   };
   resetBtn.addEventListener('click', () => {
     const id = el.id;
@@ -742,6 +743,7 @@ bindSlider('filterEmboss',      'filterEmbossVal',      v => v % 1 === 0 ? `${Ma
 bindSlider('filterChalkboard',  'filterChalkboardVal',  v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
 bindSlider('filterNightVision', 'filterNightVisionVal', v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
 bindSlider('filterAirbrush',    'filterAirbrushVal',    v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
+bindSlider('filterPolygon',     'filterPolygonVal',     v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
 bindSlider('filterFlare',      'filterFlareVal',      v => `${parseFloat(v) % 1 === 0 ? parseInt(v) : parseFloat(v).toFixed(1)}`, null);
 bindSlider('filterBlur',       'filterBlurVal',       v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
 bindSlider('filterPixel',      'filterPixelVal',      v => `${Math.round(v)}`, null);
@@ -781,7 +783,7 @@ document.getElementById('filterVisBtn').addEventListener('click', () => {
 });
 
 document.getElementById('filterResetBtn').addEventListener('click', () => {
-  ['filterBrightness', 'filterContrast', 'filterHighlight', 'filterShadow', 'filterSaturation', 'filterHue', 'filterTemp', 'filterTint', 'filterSharpness', 'filterCA', 'filterVignette', 'filterMatte', 'filterGrain', 'filterBloom', 'filterPencil', 'filterEmboss', 'filterChalkboard', 'filterNightVision', 'filterAirbrush', 'filterFlare', 'filterBlur', 'filterPixel', 'filterBars', 'filterFps', 'filterRain'].forEach(id => {
+  ['filterBrightness', 'filterContrast', 'filterHighlight', 'filterShadow', 'filterSaturation', 'filterHue', 'filterTemp', 'filterTint', 'filterSharpness', 'filterCA', 'filterVignette', 'filterMatte', 'filterGrain', 'filterBloom', 'filterPencil', 'filterEmboss', 'filterChalkboard', 'filterNightVision', 'filterAirbrush', 'filterPolygon', 'filterFlare', 'filterBlur', 'filterPixel', 'filterBars', 'filterFps', 'filterRain'].forEach(id => {
     const el = document.getElementById(id);
     el.value = el.defaultValue;
     el.dispatchEvent(new Event('input'));
@@ -798,7 +800,7 @@ const _MASK_BTN_IDS = {
   highlight: 'filterHighlightMOBtn', shadow: 'filterShadowMOBtn', temp: 'filterTempMOBtn', tint: 'filterTintMOBtn',
   sharpness: 'filterSharpnessMOBtn', ca: 'filterCAMOBtn', matte: 'filterMatteMOBtn', bloom: 'filterBloomMOBtn',
   flare: 'filterFlareMOBtn', pencil: 'filterPencilMOBtn', emboss: 'filterEmbossMOBtn', chalkboard: 'filterChalkboardMOBtn',
-  nightvision: 'filterNightVisionMOBtn', airbrush: 'filterAirbrushMOBtn',
+  nightvision: 'filterNightVisionMOBtn', airbrush: 'filterAirbrushMOBtn', polygon: 'filterPolygonMOBtn',
   blur: 'filterBlurMOBtn', pixel: 'filterPixelMOBtn', vignette: 'filterVignetteMOBtn', grain: 'filterGrainMOBtn', rain: 'filterRainMOBtn',
 };
 export function setFilterMaskMode(key, mode) {
@@ -855,7 +857,7 @@ const _FQP_FILTER_KEYS = [
   'filterBrightness','filterContrast','filterHighlight','filterShadow',
   'filterSaturation','filterHue','filterTemp','filterTint',
   'filterSharpness','filterCA','filterVignette','filterMatte',
-  'filterGrain','filterBloom','filterPencil','filterEmboss','filterChalkboard','filterNightVision','filterAirbrush',
+  'filterGrain','filterBloom','filterPencil','filterEmboss','filterChalkboard','filterNightVision','filterAirbrush','filterPolygon',
   'filterFlare','filterBlur','filterPixel','filterBars','filterFps','filterRain',
   'rainSpeed','rainRefraction','rainShadow'
 ];
@@ -926,7 +928,7 @@ function _applyFQPParams(params) {
   // ぼかしの換算が記録されていない（旧）クイックプリセットは、スライダー値 = σ
   const blurScale = Number(params.filterBlurScale) || 1;
   const scopes = params.filterMaskOnly || {};
-  Object.entries({ filterRain: 0, ...params }).forEach(([id, val]) => {
+  Object.entries({ filterRain: 0, filterPolygon: 0, ...params }).forEach(([id, val]) => {
     if (id === 'filterBlurScale' || id === 'filterMaskOnly') return;
     const el = document.getElementById(id);
     if (!el) return;
