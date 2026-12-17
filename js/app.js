@@ -46,7 +46,7 @@ document.getElementById('screenshotBtn').addEventListener('click', () => {
   sCtx.filter = 'none';
 
   // overlayCanvas（スマホ枠・メガネ枠・マスクボーダー）CSS filter 対象外
-  sCtx.drawImage(overlayCanvas, 0, 0);
+  sCtx.drawImage(overlayCanvas, 0, 0, shot.width, shot.height);
 
   // シネマバー（barsOverlay の CSS background をキャンバスで再現。枠より手前）
   if (!effectsHidden) {

@@ -1127,6 +1127,10 @@ const _PAINT_MAX_IDLE_MS = 250;
 const _DIRTY_HOLD_MS = 400;
 const _HEAVY_LOAD = 3;
 const _HEAVY_MIN_INTERVAL_MS = 13;
+// FPS 制限中に、枠の移動・追従・補間のために映像以外を描き直す間隔の下限（ms。約 60 回/s）。
+// 毎 rAF（144Hz など）で重いフィルターを回すと、GPU が 4K 動画のデコードに回らず、動画のコマが落ちてカクつく。
+// 枠などのオーバーレイも、描き直さない回は更新しない（前景と同じ間隔で動かし、枠だけが先に動くずれを防ぐ）
+const _LERP_MIN_INTERVAL_MS = 16;
 let _dirtyUntil = 0;
 let _lastPaintT = 0;
 let _paintedSig = '';
@@ -1249,6 +1253,12 @@ export function render(now) {
         requestAnimationFrame(render);
         return;
       }
+      if (now - _lastPaintT < _LERP_MIN_INTERVAL_MS) {
+        // 枠のオーバーレイも更新しない。前景と同じ間隔で動かして、枠だけが先に動いて見えるずれを防ぐ
+        perfFrame(now, 'throttle', _perfInfo);
+        requestAnimationFrame(render);
+        return;
+      }
       // lerp 中: キャッシュ映像を使いフルレンダリング（_fpsLastTime は更新しない）
       _vidFreezeMode = true;
       _isRealFrame = false;
@@ -1264,7 +1274,7 @@ export function render(now) {
     updateProgress();
     syncMaskDropOverlay();
     _updateCanvasHints();
-    _drawOverlays();
+    if (_skipKind !== 'throttle') _drawOverlays(); // 間引いた回は、前景に合わせて枠も更新しない
     perfFrame(now, _skipKind, _perfInfo);
     requestAnimationFrame(render);
     return;

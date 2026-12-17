@@ -159,10 +159,26 @@ export const elMaskZoom = document.getElementById('maskZoom');
 export function _syncAllBuffers(w, h) {
   canvas.width  = w; canvas.height = h;
   renderCvs.width = w; renderCvs.height = h;
-  overlayCanvas.width = w; overlayCanvas.height = h;
-  anchorCanvas.width  = w; anchorCanvas.height  = h;
   offCvs.width  = w; offCvs.height = h;
+  syncOverlayRes();
 }
+
+// 枠・ハンドルなどを描くオーバーレイ（overlayCanvas / anchorCanvas）は、画面に出る大きさ（実ピクセル）の約 1.25 倍までの解像度にする。
+// 4K のバッファと同じ大きさで持つと、薄い線を描くだけなのに 4K 級の面が 2 枚増え、重いプリセットで GPU のメモリが足りなくなって
+// 枠の移動やリサイズがカクつく。描画コードはバッファ座標のまま書けるよう、コンテキストに縮小の変換を掛けておく
+export function syncOverlayRes() {
+  const w = canvas.width, h = canvas.height;
+  if (!w || !h) return;
+  const cssW = canvas.clientWidth || canvas.getBoundingClientRect().width;
+  const want = cssW * (window.devicePixelRatio || 1) * 1.25;
+  const s = want > 0 ? Math.min(1, Math.max(0.15, want / w)) : 1;
+  const ow = Math.max(2, Math.round(w * s)), oh = Math.max(2, Math.round(h * s));
+  for (const [c, x] of [[overlayCanvas, overlayCtx], [anchorCanvas, anchorCtx]]) {
+    if (c.width !== ow || c.height !== oh) { c.width = ow; c.height = oh; } // 大きさを変えると変換が戻る
+    x.setTransform(ow / w, 0, 0, oh / h, 0, 0);
+  }
+}
+new ResizeObserver(() => syncOverlayRes()).observe(canvas);
 
 export function _syncMaskSliders() {
   // W と H は固定レンジ [10, 790] → 400 がスライダーの中央になる。
