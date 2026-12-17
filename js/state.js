@@ -113,6 +113,7 @@ export const state = {
   phoneShowRoT:   true,
   phoneShowRec:   true,
   phoneShowDot:   true,
+  phoneShowSide:  true,
   // フォロー・追従
   followMode:    'none',     // 'none' | 'mask' | 'anchor' | 'both'
   followTargetX: 0,

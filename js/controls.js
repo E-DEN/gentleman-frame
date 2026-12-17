@@ -15,7 +15,7 @@ import {
   elBorderAnim, elBorderAnimSpeed, elBorderAnimBright,
   elFrameBlur, elFrameTint,
   elPhoneUiRow, elGlassesUiRow, elSpectrumUiRow, elSpecBars, elSpecAmp, elSpecSmooth, elGlassesStyleBtns,
-  elPhoneUiBtnRoT, elPhoneUiBtnRec, elPhoneUiBtnDot, elPhoneUiBtnRot90,
+  elPhoneUiBtnRoT, elPhoneUiBtnRec, elPhoneUiBtnDot, elPhoneUiBtnSide, elPhoneUiBtnRot90,
   elVol0, elVol1, elOffset0, elOffset1,
   elFgPinX, elFgPinY, elFgPinLerp, elFgPinOpacity,
   elFilterBlur, BLUR_SIGMA_PER_UNIT, elFilterBrightness, elFilterContrast, elFilterSaturation,
@@ -372,6 +372,8 @@ bindSlider('fgPinY',   'fgPinYVal',   v => `${Math.round(v)}`, null);
 bindSlider('fgPinLerp','fgPinLerpVal',v => `${Math.round(v)}`, null);
 bindSlider('fgPinOpacity','fgPinOpacityVal',v => `${Math.round(v)}`, null);
 bindSlider('borderOpacity', 'borderOpacityVal', v => `${Math.round(v)}`, null);
+bindSlider('frameGlow',     'frameGlowVal',     v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
+bindSlider('frameFeather',  'frameFeatherVal',  v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
 bindSlider('borderAnimSpeed', 'borderAnimSpeedVal', v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
 bindSlider('borderAnimBright', 'borderAnimBrightVal', v => `${Math.round(v)}`, null);
 bindSlider('frameBlur', 'frameBlurVal', v => v % 1 === 0 ? `${Math.round(v)}` : v.toFixed(1), null);
@@ -1460,6 +1462,7 @@ document.querySelectorAll('.shape-btn').forEach(btn => {
   { btn: elPhoneUiBtnRoT,   get: () => state.phoneShowRoT,  set: v => { state.phoneShowRoT  = v; } },
   { btn: elPhoneUiBtnRec,   get: () => state.phoneShowRec,  set: v => { state.phoneShowRec  = v; } },
   { btn: elPhoneUiBtnDot,   get: () => state.phoneShowDot,  set: v => { state.phoneShowDot  = v; } },
+  { btn: elPhoneUiBtnSide,  get: () => state.phoneShowSide, set: v => { state.phoneShowSide = v; } },
 ].forEach(({ btn, get, set }) => {
   btn.addEventListener('click', () => {
     set(!get());
@@ -1572,7 +1575,7 @@ document.getElementById('maskResetBtn').addEventListener('click', () => {
     el.dispatchEvent(new Event('input'));
   };
   _syncMaskSliders();
-  ['maskOffX', 'maskOffY', 'maskZoom', 'borderW', 'borderOpacity', 'borderAnimSpeed', 'borderAnimBright', 'frameBlur', 'frameTint',
+  ['maskOffX', 'maskOffY', 'maskZoom', 'borderW', 'borderOpacity', 'frameGlow', 'frameFeather', 'borderAnimSpeed', 'borderAnimBright', 'frameBlur', 'frameTint',
    'specBars', 'specAmp', 'specGap', 'specSmooth', 'specRotate'].forEach(resetSlider);
   lucide.createIcons();
 });

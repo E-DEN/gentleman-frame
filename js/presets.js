@@ -8,7 +8,7 @@ import {
   _loadedFileName, _loadedPageUrl, _loadedSrcUrl, _currentHandle,
   _stopBitmapCapture,
   _IDB, _missingFiles, _resolvedFiles, _pendingFiles,
-  elBorderW, elBorderColor, elBorderOpacity, elBorderAnim,
+  elBorderW, elBorderColor, elBorderOpacity, elFrameGlow, elFrameFeather, elBorderAnim,
   elBorderAnimSpeed, elBorderAnimBright, elFrameBlur, elFrameTint,
   elVol0, elVol1, elOffset0, elOffset1, elFgOpacity,
   elFgPinX, elFgPinY, elFgPinLerp, elFgPinOpacity,
@@ -22,7 +22,7 @@ import {
   elMaskZoom, elMaskW, elMaskH,
   elPhoneUiRow, elGlassesUiRow, elGlassesStyleBtns,
   elSpectrumUiRow,
-  elPhoneUiBtnRoT, elPhoneUiBtnRec, elPhoneUiBtnDot, elPhoneUiBtnRot90,
+  elPhoneUiBtnRoT, elPhoneUiBtnRec, elPhoneUiBtnDot, elPhoneUiBtnSide, elPhoneUiBtnRot90,
   updateSliderFill, _syncMaskSliders,
   _activePresetIdx, setActivePresetIdx,
   _showDelPopup, _f2Target, setF2Target,
@@ -75,6 +75,8 @@ export function collectSettings() {
     arLock:        state.arLock,
     borderW:       elBorderW.value,
     borderOpacity: elBorderOpacity.value,
+    frameGlow: elFrameGlow.value,
+    frameFeather: elFrameFeather.value,
     borderColor:   elBorderColor.value,
     borderAnim:    elBorderAnim.value,
     borderInvert:  state.borderInvert,
@@ -136,6 +138,7 @@ export function collectSettings() {
     phoneShowRoT:   state.phoneShowRoT,
     phoneShowRec:   state.phoneShowRec,
     phoneShowDot:   state.phoneShowDot,
+    phoneShowSide:  state.phoneShowSide,
     filterMaskOnly: { ...state.filterMaskOnly },
     ...getAudioFilterSettings(),
   };
@@ -147,7 +150,7 @@ export function applySettings(d) {
     ['vol1','vol1Val'],['offset1','offset1Val'],
     ['fgOpacity','fgOpacityVal'],
     ['maskW','maskWVal'],['maskH','maskHVal'],
-    ['borderW','borderWVal'],['borderOpacity','borderOpacityVal'],
+    ['borderW','borderWVal'],['borderOpacity','borderOpacityVal'],['frameGlow','frameGlowVal'],['frameFeather','frameFeatherVal'],
     ['filterPixel','filterPixelVal'],['filterBlur','filterBlurVal'],
     ['filterBrightness','filterBrightnessVal'],['filterContrast','filterContrastVal'],
     ['filterHighlight','filterHighlightVal'],['filterShadow','filterShadowVal'],
@@ -191,6 +194,8 @@ export function applySettings(d) {
     maskH:            d.maskH            ?? '400',
     borderW:          d.borderW          ?? '1',
     borderOpacity:    d.borderOpacity    ?? '100',
+    frameGlow:        d.frameGlow        ?? '0',
+    frameFeather:     d.frameFeather     ?? '0',
     filterPixel:      d.filterPixel      ?? '0',
     filterBlur:       d.filterBlur       ?? '0',
     filterBrightness: d.filterBrightness ?? '100',
@@ -330,6 +335,9 @@ export function applySettings(d) {
     state.phoneShowDot = !!d.phoneShowDot;
     elPhoneUiBtnDot.classList.toggle('active', state.phoneShowDot);
   }
+  // 古いプリセット（この項目が無いもの）は、従来どおりサイドボタンを表示する
+  state.phoneShowSide = d.phoneShowSide != null ? !!d.phoneShowSide : true;
+  elPhoneUiBtnSide.classList.toggle('active', state.phoneShowSide);
   // 解像度の上限（0 = OFF）。プリセットに無ければ OFF。枠の位置・大きさの換算より先に反映する
   setBufCap(+d.bufCap || 0);
   if (d.maskW != null) {

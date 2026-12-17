@@ -336,6 +336,7 @@
           <button class="phone-ui-btn" id="phoneUiRoT" data-i18n-title="phone-ui-rot" title="三等分グリッド"><i data-lucide="grid-3x3"></i></button>
           <button class="phone-ui-btn active" id="phoneUiRec" data-i18n-title="phone-ui-rec" title="REC/タイムコード"><i data-lucide="video"></i></button>
           <button class="phone-ui-btn active" id="phoneUiDot" data-i18n-title="phone-ui-dot" title="パンチホール"><i data-lucide="camera"></i></button>
+          <button class="phone-ui-btn active" id="phoneUiSide" data-i18n-title="phone-ui-side" title="サイドボタン・ホームバー"><i data-lucide="power"></i></button>
           <button class="phone-ui-btn" id="fgFixedBtn" data-i18n-title="fg-anchor-show" title="アンカー"><i data-lucide="anchor"></i></button>
         </div>
       </div>
@@ -426,6 +427,16 @@
           <label data-i18n="border-op">枠透過</label>
           <input type="range" id="borderOpacity" min="0" max="100" value="100">
           <input type="text" class="ctrl-val" id="borderOpacityVal" value="100" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="ctrl-row">
+          <label data-i18n="frame-glow">枠グロー</label>
+          <input type="range" id="frameGlow" min="0" max="10" value="0" step="0.1">
+          <input type="text" class="ctrl-val" id="frameGlowVal" value="0" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="ctrl-row">
+          <label data-i18n="frame-feather">枠フェード</label>
+          <input type="range" id="frameFeather" min="0" max="10" value="0" step="0.1">
+          <input type="text" class="ctrl-val" id="frameFeatherVal" value="0" spellcheck="false" autocomplete="off">
         </div>
         <div class="ctrl-row" id="borderAnimSpeedRow" style="display:none">
           <label data-i18n="border-speed">枠速度</label>

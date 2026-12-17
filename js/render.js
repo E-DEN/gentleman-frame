@@ -20,7 +20,7 @@ import {
   elFilterFlare, elFilterFps, elFilterBars, elFilterBloom,
   elFilterPencil, elFilterEmboss, elFilterChalkboard, elFilterNightVision, elFilterAirbrush, elFilterPolygon,
   elFilterTemp, elFilterTint,
-  elBorderW, elBorderColor, elBorderOpacity,
+  elBorderW, elBorderColor, elBorderOpacity, elFrameGlow, elFrameFeather,
   elBorderAnim, elBorderAnimSpeed, elBorderAnimBright,
   elFrameBlur, elFrameTint,
   elFgPinX, elFgPinY, elFgPinLerp, elFgPinOpacity, elFgOpacity,
@@ -202,6 +202,7 @@ export let _renderIntervalId = null; // 互換用（現在は未使用）
 // （合成後の絵に掛けると、枠の外の背景の色が縁の内側に混ざるため）。ピクセル → ぼかし の順
 let _maskBoxCvs = null;
 let _maskBoxCtx = null;
+let _fadeCvs = null, _fadeCtx = null;
 let _fxTmpCvs = null, _fxTmpCtx = null, _fgPixSmall = null, _fgPixSmallCtx = null;
 function _drawFgInMaskBox(src, W, H, m, dx, dy, zz, alpha, fx) {
   const sigma = fx && fx.sigma > 0 ? fx.sigma : 0;
@@ -215,6 +216,8 @@ function _drawFgInMaskBox(src, W, H, m, dx, dy, zz, alpha, fx) {
   }
   // ぼかしの端が枠の中に影響しないよう、3σ ぶん広めに取る
   const pad = 2 + (sigma ? Math.ceil(sigma * 3) : 0);
+  // 枠フェードの幅（内側へ削る量）。細い図形で前景が消えないよう、短い辺の 2 割までにする
+  const fadeR = elFrameFeather ? Math.min(parseFloat(elFrameFeather.value) * 1.6 * _lastBufScale, 0.2 * Math.min(m.w, m.h)) : 0;
   x0 = Math.max(0, Math.floor(x0) - pad); y0 = Math.max(0, Math.floor(y0) - pad);
   x1 = Math.min(W, Math.ceil(x1) + pad);  y1 = Math.min(H, Math.ceil(y1) + pad);
   const bw = x1 - x0, bh = y1 - y0;
@@ -261,9 +264,41 @@ function _drawFgInMaskBox(src, W, H, m, dx, dy, zz, alpha, fx) {
   }
   bc.save();
   bc.globalCompositeOperation = 'destination-in';
-  bc.translate(-x0, -y0);
-  const gp = buildMaskPath(bc, m);
-  gp ? bc.fill(gp) : bc.fill();
+  // 枠フェード: 枠の内側へだけ、縁を透明に溶かす（枠の外へはみ出さない）。
+  // 形を内側へ r だけ削り、その縁を σ = r/2 でぼかす → 元の枠の縁でちょうど透明になり、内側 2r ほどで不透明に戻る。最後に元の形で切り直す
+  const _pathFill = c => { const g = buildMaskPath(c, m); g ? c.fill(g) : c.fill(); };
+  if (fadeR >= 1) {
+    if (!_fadeCvs) { _fadeCvs = document.createElement('canvas'); _fadeCtx = _fadeCvs.getContext('2d'); }
+    if (_fadeCvs.width !== bw || _fadeCvs.height !== bh) { _fadeCvs.width = bw; _fadeCvs.height = bh; }
+    else _fadeCtx.clearRect(0, 0, bw, bh);
+    const fc = _fadeCtx;
+    fc.save();
+    fc.translate(-x0, -y0);
+    fc.fillStyle = '#fff';
+    if ((m.shape === 'rect' || m.shape === 'phone') && typeof fc.roundRect === 'function') {
+      // 四角い枠は、不透明に残る部分の角を軽く丸める（等間隔に削ると角が立って四角く見えるため）
+      const br = m.shape === 'phone' ? Math.round(Math.min(m.w, m.h) * 0.11) : 0;
+      fc.beginPath();
+      fc.roundRect(m.x + fadeR, m.y + fadeR, m.w - fadeR * 2, m.h - fadeR * 2, Math.max(br - fadeR, 0) + fadeR * 1.2);
+      fc.fill();
+    } else {
+      _pathFill(fc);
+      fc.globalCompositeOperation = 'destination-out';
+      fc.lineWidth = fadeR * 2;
+      fc.lineJoin = 'round';
+      const gs = buildMaskPath(fc, m, true);
+      gs ? fc.stroke(gs) : fc.stroke();
+    }
+    fc.restore();
+    bc.filter = `blur(${fadeR / 2}px)`;
+    bc.setTransform(1, 0, 0, 1, 0, 0);
+    bc.drawImage(_fadeCvs, 0, 0);
+    bc.filter = 'none';
+    bc.translate(-x0, -y0);
+  } else {
+    bc.translate(-x0, -y0);
+  }
+  _pathFill(bc);
   bc.restore();
   ctx.save(); ctx.globalAlpha = alpha;
   ctx.drawImage(_maskBoxCvs, x0, y0);
@@ -888,7 +923,8 @@ export function _drawOverlays() {
   // 回転したスペクトラムは外接矩形からはみ出すため、対角線を半径とする範囲で覆う。
   // 実際に描くときだけ箱を開き、描かなかったレイヤーは前回分を消すだけにする
   const _cx = m.x + m.w / 2, _cy = m.y + m.h / 2;
-  const _pad = 0.3 * Math.max(m.w, m.h) + 48 * bufScale;
+  const frameGlow = parseFloat(elFrameGlow.value);
+  const _pad = 0.3 * Math.max(m.w, m.h) + 48 * bufScale + frameGlow * 18 * bufScale;
   const _rot = m.shape === 'spectrum' && m.specRotate;
   const _hx = (_rot ? Math.hypot(m.w, m.h) / 2 : m.w / 2) + _pad;
   const _hy = (_rot ? Math.hypot(m.w, m.h) / 2 : m.h / 2) + _pad;
@@ -899,7 +935,7 @@ export function _drawOverlays() {
 
   // --- マスク枠 ---
   const bw = parseFloat(elBorderW.value);
-  if (bw > 0 && !maskHidden && !visHidden[1] && state.mask.shape !== 'glasses') {
+  if ((bw > 0 || frameGlow > 0) && !maskHidden && !visHidden[1] && state.mask.shape !== 'glasses') {
     let borderFadeA;
     if (_fgFadeStart === 0) {
       borderFadeA = 0;
@@ -926,13 +962,32 @@ export function _drawOverlays() {
       } else if (!state.borderInvert) {
         dCtx.strokeStyle = elBorderColor.value;
       }
-      if (!state.borderInvert || anim !== 'none') {
+      if (!state.borderInvert || anim !== 'none' || frameGlow > 0) {
         const _usesSkyline = m.shape === 'spectrum' && parseInt(elSpecGap?.value ?? 15) === 0;
-        if (_usesSkyline && _spectrumSkyline(dCtx, m)) {
-          dCtx.stroke();
-        } else {
-          const _gp6 = buildMaskPath(dCtx, m, true);
-          _gp6 ? dCtx.stroke(_gp6) : dCtx.stroke();
+        const strokeShape = () => {
+          if (_usesSkyline && _spectrumSkyline(dCtx, m)) {
+            dCtx.stroke();
+          } else {
+            const _gp6 = buildMaskPath(dCtx, m, true);
+            _gp6 ? dCtx.stroke(_gp6) : dCtx.stroke();
+          }
+        };
+        // 枠グロー: 枠の色（アニメ中はそのグラデーション）を、太いぼかし → 細いぼかしの 2 段で重ねる。
+        // 枠線をまたいで、外側のにじみと内側に回る光の両方が出る（スマホは本体の外縁だけ光らせる。_drawPhoneFrame。画面の縁まで光らせると二重になる）
+        if (frameGlow > 0 && m.shape !== 'phone') {
+          if (anim === 'none') dCtx.strokeStyle = elBorderColor.value;
+          _glowPasses(dCtx, strokeShape, dCtx.lineWidth, dCtx.globalAlpha, bufScale, frameGlow);
+        }
+        if (bw > 0 && (!state.borderInvert || anim !== 'none')) {
+          if (m.shape === 'phone') {
+            // スマホの画面側の線は、画面の内側だけに引く（本体の線と重ならない）
+            const gp = buildMaskPath(dCtx, m, true);
+            dCtx.save();
+            gp ? dCtx.clip(gp) : dCtx.clip();
+            dCtx.lineWidth *= 2;
+            gp ? dCtx.stroke(gp) : dCtx.stroke();
+            dCtx.restore();
+          } else strokeShape();
         }
       }
       dCtx.restore();
@@ -977,6 +1032,12 @@ export function _drawOverlays() {
       const _usesSkylineInv = m.shape === 'spectrum' && parseInt(elSpecGap?.value ?? 15) === 0;
       if (_usesSkylineInv && _spectrumSkyline(anchorCtx, m)) {
         anchorCtx.stroke();
+      } else if (m.shape === 'phone') {
+        // スマホの画面側の線は、画面の内側だけに引く
+        const _gp7 = buildMaskPath(anchorCtx, m, true);
+        _gp7 ? anchorCtx.clip(_gp7) : anchorCtx.clip();
+        anchorCtx.lineWidth *= 2;
+        _gp7 ? anchorCtx.stroke(_gp7) : anchorCtx.stroke();
       } else {
         const _gp7 = buildMaskPath(anchorCtx, m, true);
         _gp7 ? anchorCtx.stroke(_gp7) : anchorCtx.stroke();
@@ -1714,6 +1775,31 @@ function _drawFrameBackdrop(ctx, rect, shape, opacity, fb, ft, s) {
   ctx.restore();
 }
 
+// 枠グロー: strokeIt（線を引く関数）を、太いぼかし → 細いぼかしの 2 段で重ねて光らせる。clip などの範囲指定は呼び出し側で済ませておく
+function _glowPasses(ctx, strokeIt, lw0, a0, bufScale, glow) {
+  const g = glow / 10;
+  // 幅・ぼかし・濃さのすべてを 0 から立ち上げる（下限を置くと、0.1 でも急に太く光って見える）
+  const ramp = Math.sqrt(g);
+  ctx.save();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = lw0 + g * 14 * bufScale;
+  ctx.filter = `blur(${(0.5 + g * 15.5) * bufScale}px)`;
+  ctx.globalAlpha = a0 * 0.85 * ramp;
+  strokeIt();
+  ctx.lineWidth = lw0 + g * 2 * bufScale;
+  ctx.filter = `blur(${(0.3 + g * 4.7) * bufScale}px)`;
+  ctx.globalAlpha = a0 * (0.6 + 0.4 * g) * ramp;
+  strokeIt();
+  ctx.restore();
+}
+// 輪郭（Path2D または roundRect を足した Path2D）の外側だけを残す範囲
+function _outsideOf(addShape) {
+  const p = new Path2D();
+  p.rect(-1e5, -1e5, 2e5, 2e5);
+  addShape(p);
+  return p;
+}
+
 export function _drawGlassesFrame(ctx, m, bufScale, overrideColor = null) {
   const bw = parseFloat(elBorderW.value);
   const idx = (state.mask.glassesStyle || 0) % _GLASSES_STYLES.length;
@@ -1731,8 +1817,10 @@ export function _drawGlassesFrame(ctx, m, bufScale, overrideColor = null) {
   pLens.addPath(_glassesPaths[idx].lens, mat);
 
   const s  = bufScale || 1;
-  const sw      = Math.max(1.5, 2.5 * s); // 外輪固定（スマホ本体と同一）
-  const sw_lens = bw * 1.5 * s;           // 内枠: スライダー1 = 1.5バッファpx（外枠最小値と同等）
+  // 本体（外枠）の太さは、枠太さスライダーと連動する（内枠の 5/3 倍。スライダー 1 で従来の 2.5 バッファpx）。0 なら本体の線は消える。
+  // 本体は輪郭の外側へ、内枠はレンズの内側へだけ太る（太くしても 2 本の線が重ならない）
+  const sw      = bw * 2.5 * s;
+  const sw_lens = bw * 1.5 * s;           // 内枠: スライダー1 = 1.5バッファpx
 
   const anim    = overrideColor ? 'none' : elBorderAnim.value;
   const speed   = parseFloat(elBorderAnimSpeed.value) * 0.1;
@@ -1744,6 +1832,15 @@ export function _drawGlassesFrame(ctx, m, bufScale, overrideColor = null) {
     : (overrideColor || elBorderColor.value);
 
   // ① ストローク先描画
+  // 枠グロー: 本体の外縁（輪郭）だけを、線をまたいで光らせる（レンズの縁は光らせない。二重に光って見えるため）
+  const glow = parseFloat(elFrameGlow.value);
+  if (glow > 0) {
+    ctx.save();
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineJoin = 'round';
+    _glowPasses(ctx, () => ctx.stroke(pFrame), sw, opacity, s, glow);
+    ctx.restore();
+  }
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.55)';
   ctx.shadowBlur  = 4 * s;
@@ -1752,10 +1849,24 @@ export function _drawGlassesFrame(ctx, m, bufScale, overrideColor = null) {
   ctx.lineCap     = 'round';
   ctx.strokeStyle = strokeStyle;
   ctx.lineWidth = sw;
-  ctx.stroke(pFrame);              // 外枠（ブリッジ・ノーズパッド等）: 常時表示・固定太さ
+  if (sw > 0) {
+    // 外枠（ブリッジ・ノーズパッド等）: 輪郭の外側だけに線を引く（太さ 2 倍で描いて、内側の半分を切り落とす）
+    const outside = new Path2D();
+    outside.rect(-1e5, -1e5, 2e5, 2e5);
+    outside.addPath(pFrame);
+    ctx.save();
+    ctx.clip(outside, 'evenodd');
+    ctx.lineWidth = sw * 2;
+    ctx.stroke(pFrame);
+    ctx.restore();
+  }
   if (bw > 0) {
-    ctx.lineWidth = sw_lens;
-    ctx.stroke(pLens);             // 内枠（レンズ輪郭）: bw > 0 時のみ・スライダー連動
+    // 内枠（レンズ輪郭）: レンズの内側だけに線を引く
+    ctx.save();
+    ctx.clip(pLens);
+    ctx.lineWidth = sw_lens * 2;
+    ctx.stroke(pLens);
+    ctx.restore();
   }
   ctx.restore();
 
@@ -1803,7 +1914,9 @@ export function _drawPhoneFrame(ctx, m, bufScale, opacity, phase, overrideColor 
   const bh = _land ? scrH + mShort * 2       : scrH + mLong1 + mLong2;
   const bodyR = Math.round(Math.min(bw, bh) * 0.12);
 
-  const sw   = Math.max(1.5, 2.5 * s);
+  // 本体の太さは、枠太さスライダーと連動する（スライダー 1 で従来の太さ。0 なら線は消える）
+  const sw   = parseFloat(elBorderW.value) * 2.5 * s;
+  const frameGlow = parseFloat(elFrameGlow.value);
   const btnW = Math.max(3, Math.round(4 * s));
   const btnR = Math.round(2 * s);
 
@@ -1824,15 +1937,27 @@ export function _drawPhoneFrame(ctx, m, bufScale, opacity, phase, overrideColor 
   ctx.globalAlpha = opacity;
 
   // --- 本体アウトライン（選択色 / アニメ対応） ---
-  if (!skipOutline) {
+  if (!skipOutline && (sw > 0 || frameGlow > 0)) {
+    // 枠グロー: 本体の外縁を、線をまたいで光らせる（外側のにじみと内側の光）
+    if (frameGlow > 0) {
+      ctx.save();
+      ctx.strokeStyle = _animOn ? _grad : _bc;
+      _glowPasses(ctx, () => { ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bodyR); ctx.stroke(); }, sw, 1, s, frameGlow);
+      ctx.restore();
+    }
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur  = 4 * s;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, bodyR);
+    // 本体の線は、輪郭の外側だけに引く（太さ 2 倍で描いて、内側の半分を切り落とす）。画面側の線と重ならない
+    const outside = _outsideOf(p => p.roundRect(bx, by, bw, bh, bodyR));
+    ctx.clip(outside, 'evenodd');
     ctx.strokeStyle = _animOn ? _grad : _bc;
-    ctx.lineWidth = sw;
-    ctx.stroke();
+    if (sw > 0) {
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur  = 4 * s;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, bodyR);
+      ctx.lineWidth = sw * 2;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1869,6 +1994,7 @@ export function _drawPhoneFrame(ctx, m, bufScale, opacity, phase, overrideColor 
   }
 
   // --- サイドボタン ---
+  if (state.phoneShowSide) {
   ctx.save();
   if (_animOn) ctx.globalAlpha = opacity * _btnA;
   ctx.fillStyle = colBtn;
@@ -1894,9 +2020,10 @@ export function _drawPhoneFrame(ctx, m, bufScale, opacity, phase, overrideColor 
     ctx.fill();
   }
   ctx.restore();
+  }
 
-  // --- ホームインジケーター（固定グレー＋シャドウ → 枠色に依存しない） ---
-  {
+  // --- ホームインジケーター（固定グレー＋シャドウ → 枠色に依存しない）。サイドボタンのトグルと連動 ---
+  if (state.phoneShowSide) {
     ctx.save();
     ctx.globalAlpha = opacity * (_animOn ? _homeA : 1.0);
     ctx.fillStyle = 'rgba(180,180,180,0.75)';
