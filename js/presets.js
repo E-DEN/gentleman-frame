@@ -72,7 +72,7 @@ export function collectSettings() {
     bufH:          canvas.height,
     bufCap:        _bufCap,
     maskShape:     state.mask.shape,
-    arLock:        state.arLock,
+    arLock:        state.arLockUser,
     borderW:       elBorderW.value,
     borderOpacity: elBorderOpacity.value,
     frameGlow: elFrameGlow.value,
@@ -353,10 +353,9 @@ export function applySettings(d) {
       setCanvasAspectRatio(+d.bufW, +d.bufH);
     }
   }
-  if (d.arLock != null) {
-    state.arLock = !!d.arLock;
-    _updateArLockBtn();
-  }
+  // 保存してあるのはユーザーの ON/OFF。スマホ・メガネ・ハートは、保存値によらず固定 ON（_updateArLockBtn が決める）
+  if (d.arLock != null) state.arLockUser = !!d.arLock;
+  _updateArLockBtn();
   if (d.zoomLock != null) {
     state.zoomLock = !!d.zoomLock;
     _updateZoomLockBtn();

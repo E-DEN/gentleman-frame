@@ -340,11 +340,9 @@ export function initCanvasUI() {
     let _mh = Math.round(_mw * _tH / _tW);
     if (_mh > BUF_H) { _mh = BUF_H; _mw = Math.round(_mh * _tW / _tH); }
     state.mask.w = _mw; state.mask.h = _mh;
-    state.arLock = true;
   } else if (state.mask.shape === 'glasses') {
     const _gs = _glassesInitSize(BUF_W, BUF_H);
     state.mask.w = _gs.w; state.mask.h = _gs.h;
-    state.arLock = true;
   } else {
     state.mask.w = Math.min(400, BUF_W); state.mask.h = Math.min(400, BUF_H);
   }
@@ -386,11 +384,9 @@ new ResizeObserver(entries => {
     let _mh = Math.round(_mw * _tH / _tW);
     if (_mh > BUF_H) { _mh = BUF_H; _mw = Math.round(_mh * _tW / _tH); }
     state.mask.w = _mw; state.mask.h = _mh;
-    state.arLock = true;
   } else if (state.mask.shape === 'glasses') {
     const _gs = _glassesInitSize(BUF_W, BUF_H);
     state.mask.w = _gs.w; state.mask.h = _gs.h;
-    state.arLock = true;
   } else {
     state.mask.w = Math.min(400, BUF_W); state.mask.h = Math.min(400, BUF_H);
   }
@@ -833,15 +829,23 @@ export function syncMaskDropOverlay() {
   if (c.borderRadius !== br)   { maskDropOverlay.style.borderRadius = br;     c.borderRadius = br; }
 }
 
+// スマホ・メガネ・ハートは形の比率が決まっているので、縦横比ロックは常に ON で解除できない
+// （OFF にしても箱だけが変わって、中の形とずれる）。それ以外は、ユーザーが選んだ ON/OFF をそのまま使う
+export const _arLockForced = () => state.mask.shape === 'phone' || state.mask.shape === 'glasses' || state.mask.shape === 'heart';
+
 export function _updateArLockBtn() {
   const btn = document.getElementById('arLockBtn');
+  const forced = _arLockForced();
+  state.arLock = forced || state.arLockUser;
   btn.classList.toggle('active', state.arLock);
+  btn.classList.toggle('disabled', forced);
   btn.innerHTML = `<i data-lucide="${state.arLock ? 'lock' : 'lock-open'}"></i>`;
-  btn.title = t(state.arLock ? 'ar-lock' : 'ar-unlock');
+  btn.title = t(forced ? 'ar-lock-fixed' : state.arLock ? 'ar-lock' : 'ar-unlock');
   lucide.createIcons();
 }
 document.getElementById('arLockBtn').addEventListener('click', () => {
-  state.arLock = !state.arLock;
+  if (_arLockForced()) return;
+  state.arLockUser = !state.arLockUser;
   _updateArLockBtn();
 });
 

@@ -104,7 +104,8 @@ export const state = {
     nightvision: false,
     polygon:     false,
   },
-  arLock: false,
+  arLock: false,             // 実際に効いている縦横比ロック（_updateArLockBtn が arLockUser と形状から決める）
+  arLockUser: false,         // ユーザーが選んだ ON/OFF（スマホ・メガネ・ハート以外で使う。形状を変えても保つ）
   zoomLock: false,           // マスクリサイズ時にズームを自動追従させる
   fgFixed: false,            // false = 紳士枠モード, true = アンカーモード
   drag: { active: false, mode: null, ox: 0, oy: 0, sm: null, sp: null },
@@ -124,5 +125,4 @@ export const state = {
   fgZoomDisp: 1,
   // ロック保存値
   zoomLockBeforeFgFixed: null,
-  arLockBeforeAutoLock:  null,
 };

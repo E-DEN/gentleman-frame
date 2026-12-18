@@ -1412,7 +1412,6 @@ document.querySelectorAll('.shape-btn').forEach(btn => {
         document.getElementById(id + 'Val').value = Math.round(side);
         updateSliderFill(el);
       });
-      if (!state.arLock) { state.arLockBeforeAutoLock = false; state.arLock = true; _updateArLockBtn(); }
     } else if (newShape === 'phone') {
       // サイズ感を引き継ぐ: 直前の枠の「初期サイズに対する倍率」をスマホの初期サイズに掛ける（中心は維持）。
       // 出るときに元のサイズへ戻せるよう、入る前のサイズと入った時点の長辺を覚えておく
@@ -1426,7 +1425,6 @@ document.querySelectorAll('.shape-btn').forEach(btn => {
         m.x = Math.round(cx - m.w / 2); m.y = Math.round(cy - m.h / 2);
         _restoreMaskZoom(_phoneZoom);
       }
-      if (!state.arLock) { state.arLockBeforeAutoLock = false; state.arLock = true; _updateArLockBtn(); }
     } else if (newShape === 'glasses') {
       // サイズ感を引き継ぐ: 直前の枠の「初期サイズに対する倍率」をメガネの初期サイズに掛ける（中心は維持）。
       // 出るときに元の形状サイズへ戻せるよう、入る前のサイズと入った幅を覚えておく
@@ -1438,21 +1436,10 @@ document.querySelectorAll('.shape-btn').forEach(btn => {
         m.w = b.w; m.h = b.h;
         m.x = Math.round(cx - m.w / 2); m.y = Math.round(cy - m.h / 2);
       }
-      if (!state.arLock) { state.arLockBeforeAutoLock = false; state.arLock = true; _updateArLockBtn(); }
     } else {
-      // スペクトラムは横長・縦長どちらも使うので、縦横比のロックはかけない（前の形状のロックは元に戻す）
       if (newShape === 'spectrum') connectAudioElements(vid[0], vid[1]);
-      if (state.arLockBeforeAutoLock !== null) {
-        state.arLock = state.arLockBeforeAutoLock;
-        state.arLockBeforeAutoLock = null;
-        _updateArLockBtn();
-      } else if (state.arLock) {
-        state.arLock = false;
-        _updateArLockBtn();
-      } else {
-        _updateArLockBtn();
-      }
     }
+    _updateArLockBtn(); // 形状に合わせて、実際のロック（スマホ・メガネ・ハートは固定 ON）とボタンの見た目を決める
     _syncMaskSliders();
   });
 });
@@ -1489,7 +1476,6 @@ elGlassesStyleBtns.forEach(btn => {
     state.mask.glassesStyle = idx;
     elGlassesStyleBtns.forEach(b => b.classList.toggle('active', parseInt(b.dataset.gstyle) === idx));
     // サイズはスタイル間で共有する
-    if (!state.arLock) { state.arLock = true; _updateArLockBtn(); }
     _syncMaskSliders();
   });
 });
@@ -1564,7 +1550,6 @@ document.getElementById('maskResetBtn').addEventListener('click', () => {
   state.mask.h = dh;
   state.mask.x = Math.round((canvas.width  - dw) / 2);
   state.mask.y = Math.round((canvas.height - dh) / 2);
-  state.arLock = (state.mask.shape === 'phone' || state.mask.shape === 'heart' || state.mask.shape === 'glasses');
   _updateArLockBtn();
   // リセット後の大きさを「入った時点の基準」に取り直す（出るときに入る前のサイズへ戻せる）
   if (state.mask.shape === 'glasses' && _glassesEntry) _glassesEntry.gw = dw;

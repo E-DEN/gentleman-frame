@@ -739,6 +739,9 @@
     }
     .ar-lock-icon:hover { opacity: 0.75; }
     .ar-lock-icon.active { opacity: 1; color: var(--accent); }
+    /* スマホ・メガネは常にロック（解除できない）。見た目は ON のまま。ホバーしても変化させず、禁止カーソルも出さない */
+    .ar-lock-icon.disabled { cursor: default; opacity: 1; color: var(--accent); }
+    .ar-lock-icon.disabled:hover { opacity: 1; }
     .ar-lock-icon svg.lucide { width: 11px; height: 11px; }
     .mute-btn { flex-shrink: 0; margin-left: auto; }
     input[type="range"] {
