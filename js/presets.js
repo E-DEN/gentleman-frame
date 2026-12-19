@@ -35,10 +35,13 @@ import {
   setModalOpen,
   _shiftHeld, _setDelBtnIcon,
   _updateFgFixedBtn, _updateArLockBtn, _updateZoomLockBtn,
+  clearOverlays,
 } from './canvas.js';
 import {
   _applyBorderAnim, _syncAnimColors, getAudioFilterSettings, applyAudioFilterSettings, setFilterMaskMode,
+  _resetShapeEntries,
 } from './controls.js';
+import { _setFollowMode } from './drag.js';
 import { _setRenderPresets, applyLang } from './lang.js';
 import { showToast } from './toast.js';
 import { syncStop, _applyCompositeT } from './playback.js';
@@ -145,6 +148,11 @@ export function collectSettings() {
 }
 
 export function applySettings(d) {
+  // 前のプリセットの追従（枠・アンカー）やスマホ・メガネ・ハートに入る前のサイズの記憶を持ち越さない
+  _setFollowMode('none');
+  state.maskHovered = false; state.anchorHovered = false;
+  _resetShapeEntries();
+  clearOverlays(); // 前のプリセットの枠・アンカーの描き残しを消す
   const sliders = [
     ['vol0','vol0Val'],['offset0','offset0Val'],
     ['vol1','vol1Val'],['offset1','offset1Val'],
@@ -356,14 +364,11 @@ export function applySettings(d) {
   // 保存してあるのはユーザーの ON/OFF。スマホ・メガネ・ハートは、保存値によらず固定 ON（_updateArLockBtn が決める）
   if (d.arLock != null) state.arLockUser = !!d.arLock;
   _updateArLockBtn();
-  if (d.zoomLock != null) {
-    state.zoomLock = !!d.zoomLock;
-    _updateZoomLockBtn();
-  }
-  if (d.fgFixed != null) {
-    state.fgFixed = !!d.fgFixed;
-    _updateFgFixedBtn();
-  }
+  // 項目が無い旧プリセットは OFF（前のプリセットの状態を残さない）
+  state.zoomLock = !!d.zoomLock;
+  _updateZoomLockBtn();
+  state.fgFixed = !!d.fgFixed;
+  _updateFgFixedBtn();
   if (d.borderW != null && parseFloat(d.borderW) > 0) {
     setMaskBorderFadeStart(loaded[1] ? performance.now() : 0);
   }

@@ -903,7 +903,12 @@ function _boxBegin(L, x0, y0, x1, y1, W, H) {
 }
 // 前回貼った領域をすべて消してから、今回描いたレイヤーを貼る（レイヤー同士で消し合わないよう消去を先にまとめる）
 function _boxFinish(layers) {
-  for (const [L] of layers) { if (L.last) L.target.clearRect(L.last.x, L.last.y, L.last.w, L.last.h); }
+  // 縁のアンチエイリアスが薄く残らないよう、消す範囲は数 px 広げる
+  for (const [L] of layers) {
+    if (!L.last) continue;
+    const pad = 3 / (L.target.getTransform().a || 1);
+    L.target.clearRect(L.last.x - pad, L.last.y - pad, L.last.w + pad * 2, L.last.h + pad * 2);
+  }
   for (const [L, opened] of layers) {
     if (!opened) { L.last = null; continue; }
     L.target.drawImage(L.cvs, 0, 0, L.sw, L.sh, L.x, L.y, L.dw, L.dh);

@@ -1274,6 +1274,7 @@ let _phoneEntry        = null; // スマホに入る前のサイズ {w,h} と、
 let _phoneZoom         = null; // スマホ側 / それ以外側のズーム値（切り替えで入れ替える）
 let _nonPhoneZoom      = null;
 let _glassesEntry      = null; // メガネに入る前のサイズ {w,h} と、入った時点のメガネ幅 gw
+export function _resetShapeEntries() { _phoneEntry = null; _glassesEntry = null; _heartEntry = null; } // プリセット読込時に、前の操作の記憶を捨てる
 let _heartEntry        = null; // ハートに入る前のサイズ {w,h}・中心 {cx,cy} と、入った時点の一辺 side・中心 {hx,hy}（ハートは 1:1 に固定されるため、出るときに戻す）
 
 // 各形状の初期サイズ（マスクのリセットボタンと同じ値）

@@ -166,6 +166,15 @@ export function _syncAllBuffers(w, h) {
 // 枠・ハンドルなどを描くオーバーレイ（overlayCanvas / anchorCanvas）は、画面に出る大きさ（実ピクセル）の約 1.25 倍までの解像度にする。
 // 4K のバッファと同じ大きさで持つと、薄い線を描くだけなのに 4K 級の面が 2 枚増え、重いプリセットで GPU のメモリが足りなくなって
 // 枠の移動やリサイズがカクつく。描画コードはバッファ座標のまま書けるよう、コンテキストに縮小の変換を掛けておく
+// 枠・アンカーのオーバーレイを全消去する（プリセット読込など、前の枠を確実に消したいとき）。次の描画で描き直される
+export function clearOverlays() {
+  for (const [c, x] of [[overlayCanvas, overlayCtx], [anchorCanvas, anchorCtx]]) {
+    x.save();
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, c.width, c.height);
+    x.restore();
+  }
+}
 export function syncOverlayRes() {
   const w = canvas.width, h = canvas.height;
   if (!w || !h) return;
@@ -176,6 +185,12 @@ export function syncOverlayRes() {
   let resized = false;
   for (const [c, x] of [[overlayCanvas, overlayCtx], [anchorCanvas, anchorCtx]]) {
     if (c.width !== ow || c.height !== oh) { c.width = ow; c.height = oh; resized = true; } // 大きさを変えると変換が戻る
+    else if (c._srcW !== w || c._srcH !== h) { // 大きさは同じでバッファの解像度だけ変わった: 旧い縮尺で描いた枠が消せなくなるため全消去
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.clearRect(0, 0, c.width, c.height);
+      resized = true;
+    }
+    c._srcW = w; c._srcH = h;
     x.setTransform(ow / w, 0, 0, oh / h, 0, 0);
   }
   return resized;
