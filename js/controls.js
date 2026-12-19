@@ -1686,10 +1686,6 @@ export function swapVideos() {
 
 document.getElementById('swapBtn').addEventListener('click', swapVideos);
 
-canvas.addEventListener('mousedown', e => {
-  if (e.button === 1) { e.preventDefault(); swapVideos(); }
-});
-
 // --- プログレスバー シークバー ---
 (function() {
   const track = document.getElementById('progressTrack');

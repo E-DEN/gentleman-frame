@@ -86,7 +86,7 @@
       border-radius: 14px;
       overflow: hidden;
       box-shadow: 0 6px 24px var(--shadow);
-      width: min(100%, calc((100vh - 130px) * var(--ar, 854/480)));
+      width: min(100%, calc((100vh - 88px) * var(--ar, 854/480)));
       position: relative;
       will-change: transform;
       transform: translateZ(0);
@@ -306,9 +306,9 @@
     .vol-track.dragging .vol-thumb { transform: translate(-50%, calc(50% - var(--p, 1) * 80px)) scale(1); }
     /* ===== Panel ===== */
     .panel {
-      width: 402px;
-      min-width: 402px;
-      max-width: 402px;
+      width: var(--panel-w, 402px);
+      min-width: var(--panel-w, 402px);
+      max-width: var(--panel-w, 402px);
       flex-shrink: 0;
       overflow-y: auto;
       scrollbar-gutter: stable;
@@ -321,6 +321,37 @@
       padding-top: 12px;
       transition: max-width 0.3s ease, opacity 0.3s ease, border-color 0.3s ease;
     }
+    .panel { container-type: inline-size; }
+    @container (max-width: 300px) {
+      .ctrl-row label { width: 68px; }
+      .ctrl-val { width: 42px; }
+    }
+    .panel.resizing { transition: none; }
+    .panel-resize-handle {
+      width: 0;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 20;
+    }
+    .panel-resize-handle::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -3px;
+      width: 6px;
+      cursor: col-resize;
+      background: transparent;
+      transition: background 0.15s;
+    }
+    .panel-resize-handle:hover::before,
+    .panel-resize-handle.dragging::before {
+      background: var(--accent);
+      opacity: 0.5;
+    }
+    .app-body.theater .panel-resize-handle:not(.dragging) { display: none; }
+    body.panel-resizing { cursor: col-resize; user-select: none; }
+    body.canvas-panning, body.canvas-panning * { cursor: grabbing !important; user-select: none; }
     .panel.collapsed {
       max-width: 0;
       min-width: 0;
@@ -748,6 +779,7 @@
       -webkit-appearance: none;
       appearance: none;
       flex: 1;
+      min-width: 0;
       height: 20px;
       background: transparent;
       cursor: pointer;
@@ -1134,6 +1166,8 @@
     /* ===== Shape Buttons ===== */
     .shape-group {
       display: flex;
+      flex-wrap: wrap;
+      min-width: 0;
       gap: 4px;
     }
     .shape-btn {
@@ -1869,6 +1903,7 @@
     #canvasWrap:-webkit-full-screen #videoArea {
       width: min(100vw, calc(100vh * var(--ar, 854/480)));
       margin: auto;
+      flex-shrink: 0;          /* 原寸表示で横幅が画面幅に縮められ、横スクロールできなくなるのを防ぐ */
       will-change: transform;  /* Chrome native UI 合成時に videoArea 全体を独立 GPU レイヤーへ昇格し再描画を防ぐ */
     }
     #canvasWrap:fullscreen #mainCanvas,

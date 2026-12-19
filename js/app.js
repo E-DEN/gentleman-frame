@@ -6,7 +6,7 @@ import { _applyCompositeT } from './playback.js';
 import { invalidateCanvasRect } from './drag.js';
 // 以下のモジュールはインポート時にトップレベル初期化コードを実行する
 import { rainOverlay, getCssColorFilter } from './render.js';
-import './controls.js';
+import { swapVideos } from './controls.js';
 import './media.js';
 import './presets.js';
 import './sortable.js';
@@ -81,6 +81,64 @@ function setTheater(enable) {
   lucide.createIcons();
 }
 
+// --- 右パネル幅ドラッグ調整 ---
+(function () {
+  const handle = document.getElementById('panelResizeHandle');
+  const KEY = 'gf-panel-width';
+  const DEF = 402, MIN = 240, MAX = 720;
+  const THEATER_IN = MIN / 2, THEATER_OUT = MIN / 2 - 30; // MIN からの押し込み量（ヒステリシス）。幅の半分まで縮めると隠れる
+  const clamp = w => Math.min(MAX, Math.max(MIN, Math.round(w)));
+  const apply = w => {
+    panel.classList.add('resizing');
+    if (w === DEF) document.documentElement.style.removeProperty('--panel-w');
+    else document.documentElement.style.setProperty('--panel-w', w + 'px');
+    invalidateCanvasRect();
+  };
+  const saved = parseInt(localStorage.getItem(KEY), 10);
+  if (saved) {
+    apply(clamp(saved));
+    requestAnimationFrame(() => panel.classList.remove('resizing'));
+  }
+  let startX = 0, startW = 0, raf = 0, curW = DEF;
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    startX = e.clientX;
+    startW = curW = panel.offsetWidth;
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    panel.classList.add('resizing');
+    document.body.classList.add('panel-resizing');
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    const raw = startW + startX - e.clientX;
+    const inTheater = appBody.classList.contains('theater');
+    if (!inTheater && raw < MIN - THEATER_IN) setTheater(true);
+    else if (inTheater && raw > MIN - THEATER_OUT) setTheater(false);
+    curW = clamp(raw);
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; apply(curW); });
+  });
+  const end = e => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    handle.releasePointerCapture(e.pointerId);
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    apply(curW);
+    handle.classList.remove('dragging');
+    panel.classList.remove('resizing');
+    document.body.classList.remove('panel-resizing');
+    localStorage.setItem(KEY, curW);
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('dblclick', () => {
+    apply(DEF);
+    localStorage.removeItem(KEY);
+    requestAnimationFrame(() => panel.classList.remove('resizing'));
+  });
+})();
+
 // --- 原寸表示 ---
 const actualSizeBtn = document.getElementById('actualSizeBtn');
 const canvasWrap    = document.getElementById('canvasWrap');
@@ -108,11 +166,23 @@ function setActualSize(enable) {
     canvasWrap.classList.toggle('actual-size', enable);
   }
   invalidateCanvasRect(); // mainCanvas の表示サイズが変わるためキャッシュを破棄
+  _setActualSizeIcon(enable);
+}
+
+function _setActualSizeIcon(enable) {
   actualSizeBtn.innerHTML = enable
     ? '<i data-lucide="scan-search"></i>'
     : '<i data-lucide="scan"></i>';
   actualSizeBtn.title = t(enable ? 'actual-size-close' : 'actual-size-open');
   lucide.createIcons();
+}
+
+// アイコン（ON/OFF）を実際の状態に合わせる。フルスクリーンの出入りで原寸が解除されるのにアイコンだけ ON で残るのを防ぐ
+function _syncActualSizeIcon() {
+  const active = document.fullscreenElement
+    ? !!mainCanvas.style.getPropertyValue('width')
+    : canvasWrap.classList.contains('actual-size');
+  _setActualSizeIcon(active);
 }
 
 actualSizeBtn.addEventListener('click', () => {
@@ -188,10 +258,12 @@ document.addEventListener('fullscreenchange', () => {
     mainCanvas.style.removeProperty('height');
     videoArea.style.width = '';
     actualSizeBtn.style.display = '';
+    _syncActualSizeIcon();
     setTheater(_wasTheaterBeforeFs);
     clearTimeout(_fsIdleTimer);
     _setFsIdle(false);
   } else {
+    _syncActualSizeIcon();
     // requestAnimationFrame でレイアウト確定後に判定
     requestAnimationFrame(_updateActualSizeBtnVisibility);
     _resetFsIdle();
@@ -200,6 +272,56 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 window.addEventListener('resize', _updateActualSizeBtnVisibility);
+
+// --- 原寸表示のパン（スクロール）---
+// 画面より大きいときは、中クリックドラッグ、または何もない場所の左ドラッグで動かせる。
+// 中クリックの動画入れ替えは、動かさずに離したときだけ（ドラッグ開始では入れ替えない）
+(function () {
+  const area = document.querySelector('.canvas-area');
+  const scroller = () => (document.fullscreenElement ? canvasWrap : area);
+  const pannable = () => {
+    const el = scroller();
+    return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+  };
+  canvasWrap.addEventListener('mousedown', e => {
+    if (e.button !== 0 && e.button !== 1) return;
+    if (e.target !== canvas && !(e.button === 1 && e.target.closest('#videoArea'))) return;
+    const mid = e.button === 1;
+    const can = pannable();
+    if (mid) e.preventDefault(); // 中クリックの自動スクロールを抑止
+    if (!can && !mid) return;
+    // 左ボタンは、マスク・ハンドルの操作や追従モード中は譲る（canvas 側の処理が先に走る）
+    if (!mid && (state.drag.active || state.followMode !== 'none')) return;
+    const el = scroller();
+    // 中ボタンは押し込みで手がぶれやすいので、クリック扱いの許容距離を広げる
+    const threshold = mid ? 10 : 4;
+    let lastX = e.clientX, lastY = e.clientY, moved = false;
+    const onMove = ev => {
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < threshold) return;
+      if (!moved) { moved = true; lastX = ev.clientX; lastY = ev.clientY; if (can) document.body.classList.add('canvas-panning'); }
+      if (!can) return;
+      el.scrollLeft -= ev.clientX - lastX;
+      el.scrollTop  -= ev.clientY - lastY;
+      lastX = ev.clientX; lastY = ev.clientY;
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.classList.remove('canvas-panning');
+      if (moved && can) {
+        // ドラッグの後に出る click で再生・停止しないようにする
+        const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+        window.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('click', stop, true), 0);
+        invalidateCanvasRect();
+      } else if (mid && !moved) {
+        swapVideos();
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+})();
 
 document.getElementById('canvasWrap').addEventListener('dblclick', () => {
   if (document.fullscreenElement) {

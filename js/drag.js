@@ -189,7 +189,7 @@ export function startDrag(e, p) {
 
 let _canvasClickMoved = false;
 canvas.addEventListener('mousedown', e => {
-  if (e.button === 2) return;
+  if (e.button !== 0) return;
   _canvasClickMoved = false;
   if (state.followMode !== 'none') return;
   startDrag(e, canvasCoords(e));
