@@ -1274,6 +1274,7 @@ let _phoneEntry        = null; // スマホに入る前のサイズ {w,h} と、
 let _phoneZoom         = null; // スマホ側 / それ以外側のズーム値（切り替えで入れ替える）
 let _nonPhoneZoom      = null;
 let _glassesEntry      = null; // メガネに入る前のサイズ {w,h} と、入った時点のメガネ幅 gw
+let _heartEntry        = null; // ハートに入る前のサイズ {w,h}・中心 {cx,cy} と、入った時点の一辺 side・中心 {hx,hy}（ハートは 1:1 に固定されるため、出るときに戻す）
 
 // 各形状の初期サイズ（マスクのリセットボタンと同じ値）
 function _initMaskBox(shape) {
@@ -1403,9 +1404,30 @@ document.querySelectorAll('.shape-btn').forEach(btn => {
       _glassesEntry = null;
     }
 
+    // ハートから出る: 入る前のサイズに、ハート内での拡大縮小の倍率を反映して戻す（中心はハートの現在位置）
+    if (prevShape === 'heart' && newShape !== 'heart') {
+      const m = state.mask;
+      if (_heartEntry && _heartEntry.side > 0) {
+        const f = Math.max(m.w, m.h) / _heartEntry.side;
+        // 入る前の中心から、ハートを動かした分だけ動かす（ハートに入るときに中心が動くため、ハートの現在の中心をそのまま使うとずれる）
+        const cx = _heartEntry.cx + (m.x + m.w / 2 - _heartEntry.hx);
+        const cy = _heartEntry.cy + (m.y + m.h / 2 - _heartEntry.hy);
+        const w = Math.max(1, Math.min(canvas.width, Math.round(_heartEntry.w * f)));
+        const h = Math.max(1, Math.min(canvas.height, Math.round(_heartEntry.h * f)));
+        m.w = w; m.h = h;
+        m.x = Math.max(0, Math.min(canvas.width - w, Math.round(cx - w / 2)));
+        m.y = Math.max(0, Math.min(canvas.height - h, Math.round(cy - h / 2)));
+      }
+      _heartEntry = null;
+    }
+
     if (newShape === 'heart') {
+      // 他の固定形（スマホ・メガネ）から直接ハートへ移る場合は、すでに出る側で元の大きさに戻してある
       const side = Math.max(state.mask.w, state.mask.h);
+      const m0 = state.mask;
+      const entry = prevShape !== 'heart' ? { w: m0.w, h: m0.h, side, cx: m0.x + m0.w / 2, cy: m0.y + m0.h / 2 } : null;
       state.mask.w = side; state.mask.h = side;
+      if (entry) { entry.hx = m0.x + m0.w / 2; entry.hy = m0.y + m0.h / 2; _heartEntry = entry; }
       ['maskW','maskH'].forEach(id => {
         const el = document.getElementById(id);
         el.value = Math.round(side);
@@ -1554,6 +1576,13 @@ document.getElementById('maskResetBtn').addEventListener('click', () => {
   // リセット後の大きさを「入った時点の基準」に取り直す（出るときに入る前のサイズへ戻せる）
   if (state.mask.shape === 'glasses' && _glassesEntry) _glassesEntry.gw = dw;
   if (state.mask.shape === 'phone' && _phoneEntry) _phoneEntry.long = Math.max(dw, dh);
+  if (state.mask.shape === 'heart' && _heartEntry) {
+    // 入る前の縦横比は保ちつつ、大きさは「ハートの一辺 = 入った時点の長辺」に合わせて取り直す（リセット前の拡大縮小を引きずらない）。
+    // 倍率の基準（side）と、入る前の中心・ハートの中心も、リセット後に取り直す
+    const m = state.mask, hx = m.x + dw / 2, hy = m.y + dh / 2, side = Math.max(dw, dh);
+    const k = side / Math.max(_heartEntry.w, _heartEntry.h);
+    Object.assign(_heartEntry, { w: Math.max(1, Math.round(_heartEntry.w * k)), h: Math.max(1, Math.round(_heartEntry.h * k)), side, cx: hx, cy: hy, hx, hy });
+  }
   const resetSlider = id => {
     const el = document.getElementById(id);
     el.value = el.defaultValue;
